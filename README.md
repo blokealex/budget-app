@@ -52,6 +52,22 @@ The first time it runs, the app copies `config/*.example.json` to `config/budget
 - Refunds are deducted from their category's spending.
 - Rows highlighted in amber are uncategorised. Clear those first after each import.
 
+## Bills
+
+The **Bills** tab lists your regular payments, worked out from your transactions: anything paid most months at a similar amount. It shows the monthly total, a breakdown by category, and each bill in the order it goes out. Bills that have gone **up**, are **new** or seem to have **stopped** are flagged.
+
+## Debts
+
+The **Debts** tab tracks your loans and credit cards. Add each one with what's owed, the interest rate and what you pay each month; for cards, add any 0% deal and when it ends. The figures are saved in your local database, never in the code.
+
+- **Totals:** what you owe, what you pay each month, an estimate of this month's interest, and your debt-free date.
+- **Each debt:** when it'll be paid off and the interest still to pay, a balance history line, and warnings, e.g. how much will still be owed when a 0% deal ends, or a payment that doesn't cover the interest.
+- **Payments spotted automatically:** add the text that appears on your statement for that debt and recent payments are shown from your transactions.
+- **Where extra money should go:** the app tries highest-interest-first and smallest-balance-first on your actual debts and recommends whichever costs less. Enter an extra monthly amount to see how much sooner you'd be debt-free and how much interest you'd save, with a chart.
+- **Update balance** whenever you get a statement (a reminder appears after 35 days). **Paid off / remove** hides a debt, with undo.
+
+Projections assume rates stay the same and nothing new is borrowed; minimum payments are estimated as interest + 1% (at least £25).
+
 ## Year view
 
 Switch to **Year** at the top for this calendar year, this tax year (from 6 April) or the last 12 months. It shows each category month by month, with totals and monthly averages. A month that's noticeably above a category's average is shaded, and clicking any cell opens that month with the category expanded. Averages only count months that have transactions.
@@ -65,6 +81,7 @@ src/config.js      rules & budgets
 src/report.js      targets vs actual, usual spend
 src/recurring.js   regular payment detection
 src/year.js        year / tax-year / last-12-months totals
+src/debts.js       debt tracker, payoff projections, recommendation
 src/server.js      local web server + JSON API
 src/page.html      the dashboard
 test/              npm test
