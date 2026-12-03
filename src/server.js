@@ -8,6 +8,7 @@ import { loadBudgets, makeCategoriser, addRule, addCategory } from './config.js'
 import { monthReport } from './report.js';
 import { findRegularPayments } from './recurring.js';
 import { yearReport } from './year.js';
+import { debtsOverview, saveDebt, recordBalance, closeDebt, reopenDebt } from './debts.js';
 
 const PORT = Number(process.env.PORT ?? 3000);
 const db = openDb();
@@ -55,6 +56,36 @@ const server = createServer(async (req, res) => {
       const period = ['calendar', 'tax', 'last12'].includes(url.searchParams.get('period')) ? url.searchParams.get('period') : 'calendar';
       const used = db.prepare('SELECT DISTINCT category FROM live WHERE category IS NOT NULL').all().map(r => r.category);
       return send(res, 200, yearReport(db, period, loadBudgets(), used.filter(c => c !== 'Uncategorised')));
+    }
+
+    // ---- Debts ----
+    if (req.method === 'GET' && url.pathname === '/api/debts') {
+      const extra = Math.max(0, Math.round(Number(url.searchParams.get('extra') ?? 0) * 100)) || 0;
+      return send(res, 200, debtsOverview(db, { extra }));
+    }
+    if (req.method === 'POST' && url.pathname === '/api/debts') {
+      const b = JSON.parse(await readBody(req));
+      const pence = v => v === '' || v == null ? null : Math.round(Number(v) * 100);
+      const num = v => v === '' || v == null ? null : Number(v);
+      const id = saveDebt(db, {
+        id: b.id ? Number(b.id) : undefined, name: b.name?.trim(), type: b.type,
+        apr: num(b.apr), promo_rate: num(b.promo_rate), promo_end: b.promo_end || null,
+        payment_type: b.payment_type || 'fixed', monthly_payment: pence(b.monthly_payment),
+        end_date: b.end_date || null, match: b.match?.trim() || null, notes: b.notes?.trim() || null,
+      });
+      if (b.balance !== '' && b.balance != null) recordBalance(db, id, b.balance_date || new Date().toISOString().slice(0, 10), pence(b.balance));
+      return send(res, 200, { ok: true, id });
+    }
+    if (req.method === 'POST' && url.pathname === '/api/debts/balance') {
+      const b = JSON.parse(await readBody(req));
+      if (b.balance === '' || b.balance == null || Number.isNaN(Number(b.balance))) return send(res, 400, { error: 'Balance required' });
+      recordBalance(db, Number(b.id), b.date || new Date().toISOString().slice(0, 10), Math.round(Number(b.balance) * 100));
+      return send(res, 200, { ok: true });
+    }
+    if (req.method === 'POST' && (url.pathname === '/api/debts/close' || url.pathname === '/api/debts/reopen')) {
+      const { id } = JSON.parse(await readBody(req));
+      (url.pathname.endsWith('close') ? closeDebt : reopenDebt)(db, Number(id));
+      return send(res, 200, { ok: true });
     }
 
     if (req.method === 'POST' && url.pathname === '/api/import') {

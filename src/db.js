@@ -2,6 +2,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { createHash } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
+import { setupDebts } from './debts.js';
 import { dirname, resolve } from 'node:path';
 
 const DB_PATH = resolve(process.env.BUDGET_DB ?? 'data/budget.db');
@@ -41,6 +42,7 @@ export function openDb(path = DB_PATH) {
   const cols = db.prepare('PRAGMA table_info(transactions)').all().map(c => c.name);
   if (!cols.includes('deleted_at')) db.exec('ALTER TABLE transactions ADD COLUMN deleted_at TEXT');
   db.exec('CREATE VIEW IF NOT EXISTS live AS SELECT * FROM transactions WHERE deleted_at IS NULL');
+  setupDebts(db);
   return db;
 }
 
