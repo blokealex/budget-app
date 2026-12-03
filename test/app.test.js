@@ -135,7 +135,7 @@ test('delete, undo, duplicates review', async () => {
     { date: '2026-09-05', description: 'GOCARDLESS DD', amount: -950 },
   ], () => 'Food');
   assert.equal(possibleDuplicates(db).length, 2);
-  markNotDuplicates(db, '2026-09-05', -950);           // two identical club subs
+  markNotDuplicates(db, '2026-09-05', -950);            // two identical club subs
   const [g] = possibleDuplicates(db);
   assert.equal(g.transactions.length, 2);
   deleteTransaction(db, g.transactions[0].id);
