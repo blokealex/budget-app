@@ -68,6 +68,38 @@
   .ytable td.tot, .ytable th.tot { font-weight:650; border-left:1px solid var(--line); }
   .ytable tr.foot td { font-weight:600; border-top:2px solid var(--line); }
   .ytable .tsub { display:block; font-size:11px; font-weight:400; color:var(--muted); }
+  .tile.clickable { cursor:pointer; }
+  .tile.clickable:hover { border-color:var(--muted); }
+  .sub { color:var(--muted); font-size:12px; }
+  .rec { border-color: color-mix(in srgb, var(--ok) 45%, var(--line)); }
+  .rec-head { font-size:18px; margin:0 0 6px; }
+  .rec-why { margin:0 0 12px; }
+  .extra-form { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .compare { display:grid; grid-template-columns:1fr auto 1fr 1fr; gap:12px; align-items:center; margin:14px 0 10px; padding:12px; background:color-mix(in srgb, var(--ok) 7%, transparent); border-radius:10px; }
+  .compare .label { color:var(--muted); font-size:12px; }
+  .compare b { font-size:18px; }
+  .compare .arrow { color:var(--muted); font-size:20px; }
+  .compare .saving { text-align:right; color:var(--ok); }
+  .small-print { color:var(--muted); font-size:11.5px; margin:10px 0 0; }
+  .debt.target { border-color: color-mix(in srgb, var(--ok) 55%, var(--line)); box-shadow: 0 0 0 1px color-mix(in srgb, var(--ok) 30%, transparent); }
+  .debt-top, .debt-mid { display:flex; justify-content:space-between; align-items:center; gap:12px; }
+  .debt-mid { margin-top:10px; }
+  .debt-name { font-weight:650; font-size:16px; }
+  .debt-bal { font-size:22px; font-weight:650; font-variant-numeric:tabular-nums; }
+  .pill { display:inline-block; font-size:11px; font-weight:600; padding:2px 8px; border-radius:99px; background:var(--ok); color:#fff; vertical-align:2px; margin-left:6px; }
+  .warn { margin-top:8px; padding:7px 10px; border-radius:8px; font-size:13px; background:color-mix(in srgb, var(--warn) 13%, transparent); }
+  .debt-actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:12px; }
+  .debt-actions button, .form-actions button { padding:5px 12px; }
+  button.armed { background:var(--bad); color:#fff; border-color:var(--bad); }
+  .linkish { border:0; background:none; padding:0; color:var(--ink); text-decoration:underline; cursor:pointer; font-size:12px; }
+  .debt-form, .bal-form { margin-top:12px; }
+  .bal-form { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .debt-form .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(200px, 1fr)); gap:10px 14px; }
+  .debt-form label { display:flex; flex-direction:column; gap:4px; font-size:13px; color:var(--muted); }
+  .debt-form label input, .debt-form label select { color:var(--ink); }
+  .debt-form small { font-size:11px; }
+  .form-actions { display:flex; gap:8px; margin-top:12px; }
+  @media (max-width: 600px) { .compare { grid-template-columns:1fr 1fr; } .compare .arrow { display:none; } .compare .saving { grid-column:1 / -1; text-align:left; } .debt-mid svg { display:none; } .seg button { padding:6px 9px; } }
   #toast { position:fixed; left:50%; bottom:20px; transform:translateX(-50%); background:var(--ink); color:var(--bg);
            padding:10px 16px; border-radius:8px; opacity:0; transition:opacity .2s; pointer-events:none; }
   #toast.show { opacity:1; pointer-events:auto; }
@@ -91,7 +123,7 @@
     <div style="display:flex; gap:14px; align-items:center">
       <h1>Budget</h1>
       <div class="seg" role="tablist">
-        <button id="viewMonth" class="on" role="tab">Month</button><button id="viewYear" role="tab">Year</button>
+        <button id="viewMonth" data-view="month" class="on" role="tab">Month</button><button id="viewYear" data-view="year" role="tab">Year</button><button id="viewBills" data-view="bills" role="tab">Bills</button><button id="viewDebts" data-view="debts" role="tab">Debts</button>
       </div>
     </div>
     <div style="display:flex; gap:8px; flex-wrap:wrap">
@@ -133,14 +165,263 @@ async function loadDups() {
     </div>`).join('')}</div>`;
 }
 
-function setView(v) {
+// ---------------------------------------------------------------- Bills ----
+async function loadBills() {
+  const r = await fetch('/api/report' + (state?.month ? '?month=' + state.month : ''));
+  const s = await r.json();
+  const reg = s.regular;
+  if (!reg.payments.length) {
+    $('#app').innerHTML = `<div class="card empty">No regular payments found yet. Import a few months of statements and they'll appear here.</div>`;
+    return;
+  }
+  const active = reg.payments.filter(p => p.status !== 'stopped');
+  const byCat = new Map();
+  for (const p of active) byCat.set(p.category, (byCat.get(p.category) ?? 0) + p.last);
+  const changed = active.filter(p => p.status === 'up' || p.status === 'new');
+  const ord = n => n + (['th','st','nd','rd'][(n % 100 - 20) % 10] || ['th','st','nd','rd'][n % 100] || 'th');
+  const badge = p => ({
+    up: `<span class="ahead-text">up ${gbp(p.change)}</span>`,
+    down: `<span style="color:var(--ok)">down ${gbp(-p.change)}</span>`,
+    new: `<span class="ahead-text">new</span>`,
+    stopped: `<span style="color:var(--muted)">stopped?</span>`,
+  }[p.status] ?? '');
+  const rows = list => list.map(p => `
+    <tr style="${p.status === 'stopped' ? 'opacity:.55' : ''}">
+      <td style="white-space:nowrap;color:var(--muted)">${ord(p.day)}</td>
+      <td>${esc(p.name)}<div style="color:var(--muted);font-size:12px">${esc(p.category)} · seen ${p.monthsSeen} months</div></td>
+      <td class="amt">${gbp(p.last)}<div style="font-size:12px">${p.perMonth > 1 ? `${p.perMonth} × ${gbp(p.last / p.perMonth)}` : badge(p)}</div></td>
+    </tr>`).join('');
+  const byDay = [...active].sort((a, b) => a.day - b.day);
+  const stopped = reg.payments.filter(p => p.status === 'stopped');
+  $('#app').innerHTML = `
+    <div class="tiles">
+      <div class="tile"><div class="label">Regular bills a month</div><div class="value">${gbp(reg.monthlyTotal)}</div></div>
+      <div class="tile"><div class="label">Number of bills</div><div class="value">${active.length}</div></div>
+      <div class="tile"><div class="label">New or gone up</div><div class="value ${changed.length ? 'ahead-text' : ''}">${changed.length}</div></div>
+    </div>
+    <div class="card"><h2>By category</h2>
+      ${[...byCat].sort((a, b) => b[1] - a[1]).map(([c, v]) => `<div class="cat"><div>${esc(c)}</div>
+        <div class="track"><div class="fill none" style="width:${v / reg.monthlyTotal * 100}%"></div></div>
+        <div class="nums">${gbp(v)}</div></div>`).join('')}
+    </div>
+    <div class="card"><h2>Through the month</h2>
+      <p style="margin:-4px 0 12px;color:var(--muted);font-size:13px">Worked out from your transactions: anything paid most months at a similar amount. Latest amount shown, in the order they usually go out.</p>
+      <table><tbody>${rows(byDay)}</tbody></table></div>
+    ${stopped.length ? `<div class="card"><h2>Seem to have stopped</h2><table><tbody>${rows(stopped)}</tbody></table></div>` : ''}`;
+}
+
+// ---------------------------------------------------------------- Debts ----
+let debtExtra = 0, debtState = null, debtForm = null; // debtForm: null | 'new' | {edit: id} | {balance: id}
+
+async function loadDebts() {
+  const r = await fetch('/api/debts?extra=' + debtExtra);
+  debtState = await r.json();
+  renderDebts();
+}
+
+const monthYear = d => d ? new Date(d).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' }) : '';
+const dayMonthYear = d => d ? new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+const yearsMonths = m => m == null ? 'never' : m < 12 ? `${m} month${m === 1 ? '' : 's'}` : `${Math.floor(m / 12)} yr${m >= 24 ? 's' : ''}${m % 12 ? ` ${m % 12} mo` : ''}`;
+const pounds = p => p == null ? '' : (p / 100).toFixed(2);
+
+// Line chart of total debt falling over time (as now vs with extra).
+function debtChart(base, extra) {
+  const W = 560, H = 120, pad = 4;
+  const series = [base.timeline, extra?.timeline].filter(Boolean);
+  const maxLen = Math.max(...series.map(s => s.length));
+  const maxV = Math.max(...series.flatMap(s => s.map(p => p.total)), 1);
+  const path = s => s.map((p, i) => `${(pad + i / Math.max(maxLen - 1, 1) * (W - pad * 2)).toFixed(1)},${(H - pad - p.total / maxV * (H - pad * 2)).toFixed(1)}`).join(' ');
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" preserveAspectRatio="none" role="img" aria-label="Total debt over time">
+    <polyline points="${path(base.timeline)}" fill="none" stroke="var(--muted)" stroke-width="2" vector-effect="non-scaling-stroke" ${extra ? 'stroke-dasharray="4 4"' : ''}/>
+    ${extra ? `<polyline points="${path(extra.timeline)}" fill="none" stroke="var(--ok)" stroke-width="2.5" vector-effect="non-scaling-stroke"/>` : ''}
+  </svg>
+  <div style="display:flex;justify-content:space-between;color:var(--muted);font-size:12px;gap:8px">
+    <span>Now: ${gbp(base.timeline[0].total)}</span>
+    <span>${extra ? `<span style="color:var(--ok)">━</span> with extra · ╌ as now` : ''}</span>
+    <span>${monthYear(base.timeline.at(-1).date)}</span></div>`;
+}
+
+function sparkline(history) {
+  if (history.length < 2) return '';
+  const W = 120, H = 28, max = Math.max(...history.map(h => h.balance), 1), min = Math.min(...history.map(h => h.balance));
+  const pts = history.map((h, i) => `${(i / (history.length - 1) * W).toFixed(1)},${(H - 2 - (h.balance - min) / Math.max(max - min, 1) * (H - 4)).toFixed(1)}`).join(' ');
+  const down = history.at(-1).balance <= history[0].balance;
+  return `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" aria-label="Balance history"><polyline points="${pts}" fill="none" stroke="var(${down ? '--ok' : '--bad'})" stroke-width="2"/></svg>`;
+}
+
+function debtFormHtml(d = {}) {
+  const isLoan = (d.type ?? 'card') === 'loan';
+  return `<form class="debt-form" data-id="${d.id ?? ''}">
+    <div class="grid">
+      <label>Name<input name="name" required value="${esc(d.name ?? '')}" placeholder="e.g. Bank credit card"></label>
+      <label>Type<select name="type"><option value="card" ${!isLoan ? 'selected' : ''}>Credit card</option><option value="loan" ${isLoan ? 'selected' : ''}>Loan</option></select></label>
+      ${d.id ? '' : `<label>Balance owed (£)<input name="balance" inputmode="decimal" required placeholder="2500.00"></label>
+      <label>Balance as of<input name="balance_date" type="date" value="${new Date().toISOString().slice(0, 10)}"></label>`}
+      <label>Interest rate (APR %)<input name="apr" inputmode="decimal" value="${d.apr ?? ''}" placeholder="e.g. 23.9"></label>
+      <label>Payments<select name="payment_type"><option value="fixed" ${d.payment_type !== 'minimum' ? 'selected' : ''}>Fixed amount</option><option value="minimum" ${d.payment_type === 'minimum' ? 'selected' : ''}>Minimum only</option></select></label>
+      <label>Monthly payment (£)<input name="monthly_payment" inputmode="decimal" value="${pounds(d.monthly_payment)}" placeholder="150.00"></label>
+      <label class="card-only">0% / promo rate (%)<input name="promo_rate" inputmode="decimal" value="${d.promo_rate ?? ''}" placeholder="0"></label>
+      <label class="card-only">Promo ends<input name="promo_end" type="date" value="${d.promo_end ?? ''}"></label>
+      <label class="loan-only">Final payment date<input name="end_date" type="date" value="${d.end_date ?? ''}"></label>
+      <label>Text on your statement<input name="match" value="${esc(d.match ?? '')}" placeholder="e.g. BANK CREDIT CARD"><small>Used to spot its payments in your transactions</small></label>
+    </div>
+    <div class="form-actions"><button type="submit" class="primary">${d.id ? 'Save changes' : 'Add debt'}</button><button type="button" data-action="cancel">Cancel</button></div>
+  </form>`;
+}
+
+function renderDebts() {
+  const o = debtState;
+  const addCard = debtForm === 'new'
+    ? `<div class="card"><h2>Add a debt</h2>${debtFormHtml()}</div>`
+    : `<button data-action="new" class="primary" style="margin-bottom:16px">+ Add a debt</button>`;
+  if (!o.debts.length) {
+    $('#app').innerHTML = `<div class="card empty">No debts added yet. Add your loans and cards with what's owed and what you pay each month, and you'll see when each will be paid off, how much interest is left, and which to pay off first.</div>${addCard}${closedList(o)}`;
+    syncFormFields();
+    return;
+  }
+
+  const p = o.plan, rec = o.recommendation, pe = o.planWithExtra;
+  const tiles = `<div class="tiles">
+    <div class="tile"><div class="label">Total owed</div><div class="value">${gbp(o.total)}</div></div>
+    <div class="tile"><div class="label">Paying each month</div><div class="value">${gbp(o.monthlyPayments)}</div>${o.hasMinimum ? '<div class="sub">plus minimum payments</div>' : ''}</div>
+    <div class="tile"><div class="label">Interest this month (est.)</div><div class="value ahead-text">${gbp(o.interestThisMonth)}</div></div>
+    <div class="tile"><div class="label">Debt-free</div><div class="value ${p.debtFreeDate ? '' : 'over-text'}">${p.debtFreeDate ? monthYear(p.debtFreeDate) : 'Not at this rate'}</div>
+      <div class="sub">${p.debtFreeDate ? `${yearsMonths(p.months)} · ${gbp(p.totalInterest)} interest to go` : "Some payments don't cover the interest"}</div></div>
+  </div>`;
+
+  const recCard = rec && rec.targetName ? `<div class="card rec">
+    <h2>Where extra money should go</h2>
+    <p class="rec-head">Pay extra off <b>${esc(rec.targetName)}</b> first.</p>
+    <p class="rec-why">${rec.sameTarget
+      ? 'It has the highest interest rate <i>and</i> the smallest balance, so it costs you the most per pound and is the quickest to clear.'
+      : rec.strategy === 'avalanche'
+        ? `It has the highest interest rate right now, so each extra pound there saves the most interest${rec.saving > 0 ? `: about <b>${gbp(rec.saving)} less</b> than clearing the smallest balance (${esc(rec.alternativeTargetName)}) first` : ''}.`
+        : `Clearing the smallest balance first works out about <b>${gbp(rec.saving)} cheaper</b> here than going for the highest rate (${esc(rec.alternativeTargetName)}), and frees up its payment sooner.`}
+      When it's paid off, move its payment, plus your extra, on to the next debt.</p>
+    <form class="extra-form"><label>Extra each month £ <input name="extra" inputmode="decimal" value="${debtExtra || ''}" placeholder="50" style="width:90px"></label><button type="submit">Show me</button></form>
+    ${pe ? `<div class="compare">
+        <div><div class="label">As now</div><b>${p.debtFreeDate ? monthYear(p.debtFreeDate) : 'Never'}</b><div class="sub">${gbp(p.totalInterest)} interest</div></div>
+        <div class="arrow">→</div>
+        <div><div class="label">With ${gbp(o.extra)} extra a month</div><b style="color:var(--ok)">${pe.debtFreeDate ? monthYear(pe.debtFreeDate) : 'Never'}</b><div class="sub">${gbp(pe.totalInterest)} interest</div></div>
+        <div class="saving">${p.months && pe.months && p.months > pe.months ? `<b>${yearsMonths(p.months - pe.months)} sooner</b><br>` : ''}${p.totalInterest > pe.totalInterest ? `saves ${gbp(p.totalInterest - pe.totalInterest)}` : ''}</div>
+      </div>` : `<p class="sub" style="margin-top:8px">Enter an amount to see how much sooner you'd be debt-free.</p>`}
+    ${debtChart(p, pe)}
+    <p class="small-print">Estimates assume interest rates stay the same and nothing new is borrowed. Minimum payments are estimated (interest + 1%, at least £25). This is information to help you decide, not financial advice.</p>
+  </div>` : '';
+
+  const today = o.today;
+  const cards = o.debts.map(d => {
+    const pr = d.projection;
+    const promoLive = d.promo_end && today < d.promo_end && d.promo_rate != null;
+    const rateNow = promoLive ? d.promo_rate : d.apr;
+    const warn = [];
+    if (pr?.stalled) warn.push(`The payment doesn't cover the interest, so this balance won't go down.`);
+    if (promoLive && pr?.promoEndBalance > 0) warn.push(`About <b>${gbp(pr.promoEndBalance)}</b> will still be owed when the ${d.promo_rate}% deal ends on ${dayMonthYear(d.promo_end)}${d.apr ? `, then ${d.apr}% applies` : ''}.`);
+    if (d.payment_type === 'minimum') warn.push('Minimum payments only. A fixed amount clears it much faster.');
+    if (d.apr == null) warn.push('Add the interest rate for an accurate payoff date.');
+    const stale = d.balanceDate && (new Date(today) - new Date(d.balanceDate)) / 864e5 > 35;
+    const isTarget = rec && rec.target === d.id;
+    const editing = debtForm && debtForm.edit === d.id;
+    const updating = debtForm && debtForm.balance === d.id;
+    return `<div class="card debt ${isTarget ? 'target' : ''}" data-id="${d.id}">
+      <div class="debt-top">
+        <div><div class="debt-name">${esc(d.name)} ${isTarget ? '<span class="pill">Target first</span>' : ''}</div>
+          <div class="sub">${d.type === 'loan' ? 'Loan' : 'Credit card'}${rateNow != null ? ` · ${rateNow}%${promoLive ? ` until ${dayMonthYear(d.promo_end)}` : ' APR'}` : ''} · ${d.payment_type === 'minimum' ? 'minimum payments' : `${gbp(d.monthly_payment ?? 0)} a month`}</div></div>
+        <div style="text-align:right"><div class="debt-bal">${gbp(d.balance)}</div>
+          <div class="sub ${stale ? 'ahead-text' : ''}">${d.balanceDate ? `as of ${dayMonthYear(d.balanceDate)}${stale ? ' · time to update' : ''}` : 'no balance yet'}</div></div>
+      </div>
+      <div class="debt-mid">
+        <div>${pr?.paidOffDate ? `Paid off <b>${monthYear(pr.paidOffDate)}</b> · ${gbp(pr.interest)} interest to go` : d.balance > 0 ? '<span class="over-text">Not paid off at this rate</span>' : '<b style="color:var(--ok)">Paid off</b>'}
+          ${d.type === 'loan' && d.end_date ? `<div class="sub">Final payment due ${dayMonthYear(d.end_date)}</div>` : ''}</div>
+        ${sparkline(d.history)}
+      </div>
+      ${warn.map(w => `<div class="warn">${w}</div>`).join('')}
+      ${d.match ? `<div class="sub" style="margin-top:8px">${d.payments.length ? `Payments seen: ${d.payments.slice(0, 3).map(x => `${gbp(x.amount)} on ${new Date(x.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`).join(' · ')}` : `No payments containing “${esc(d.match)}” in the last 6 months`}</div>` : ''}
+      ${updating ? `<form class="bal-form" data-id="${d.id}"><label>New balance £ <input name="balance" inputmode="decimal" required style="width:110px"></label>
+          <label>as of <input name="date" type="date" value="${today}"></label><button type="submit" class="primary">Save</button><button type="button" data-action="cancel">Cancel</button></form>` : ''}
+      ${editing ? debtFormHtml(d) : ''}
+      ${editing || updating ? '' : `<div class="debt-actions"><button data-action="balance">Update balance</button><button data-action="edit">Edit</button><button data-action="close">Paid off / remove</button></div>`}
+    </div>`;
+  }).join('');
+
+  $('#app').innerHTML = tiles + recCard + cards + addCard + closedList(o);
+  syncFormFields();
+  document.querySelector('.bal-form input[name=balance]')?.focus();
+}
+
+function closedList(o) {
+  return o.closed.length ? `<div class="sub" style="margin:8px 0 24px">Paid off or removed: ${o.closed.map(c => `${esc(c.name)} <button class="linkish" data-action="reopen" data-id="${c.id}">restore</button>`).join(' · ')}</div>` : '';
+}
+
+// Show card-only or loan-only fields to match the chosen type.
+function syncFormFields() {
+  document.querySelectorAll('.debt-form').forEach(f => {
+    const loan = f.elements.type.value === 'loan';
+    f.querySelectorAll('.card-only').forEach(el => el.hidden = loan);
+    f.querySelectorAll('.loan-only').forEach(el => el.hidden = !loan);
+  });
+}
+
+async function debtClick(e) {
+  const btn = e.target.closest('[data-action]');
+  if (!btn || view !== 'debts') return false;
+  const a = btn.dataset.action;
+  const id = Number(btn.closest('.debt[data-id]')?.dataset.id);
+  e.preventDefault();
+  if (a === 'new') debtForm = 'new';
+  else if (a === 'cancel') debtForm = null;
+  else if (a === 'edit') debtForm = { edit: id };
+  else if (a === 'balance') debtForm = { balance: id };
+  else if (a === 'reopen') { await post('/api/debts/reopen', { id: Number(btn.dataset.id) }); return loadDebts(); }
+  else if (a === 'close') {
+    if (!btn.classList.contains('armed')) {
+      btn.classList.add('armed'); btn.textContent = 'Sure? Click again';
+      setTimeout(() => { btn.classList.remove('armed'); btn.textContent = 'Paid off / remove'; }, 4000);
+      return;
+    }
+    await post('/api/debts/close', { id });
+    const name = debtState.debts.find(d => d.id === id)?.name ?? 'Debt';
+    toast(`${name} moved to paid off / removed`, { label: 'Undo', run: async () => { await post('/api/debts/reopen', { id }); loadDebts(); } });
+    return loadDebts();
+  } else return;
+  renderDebts();
+}
+
+async function debtSubmit(e) {
+  const f = e.target;
+  if (!f.matches('.debt-form, .bal-form, .extra-form')) return;
+  e.preventDefault();
+  const data = Object.fromEntries(new FormData(f));
+  try {
+    if (f.matches('.extra-form')) {
+      debtExtra = Math.max(0, Number(data.extra) || 0);
+    } else if (f.matches('.bal-form')) {
+      await post('/api/debts/balance', { id: Number(f.dataset.id), balance: data.balance, date: data.date });
+      toast('Balance updated');
+    } else {
+      await post('/api/debts', { ...data, id: f.dataset.id || undefined });
+      toast(f.dataset.id ? 'Saved' : 'Debt added');
+    }
+    debtForm = null;
+    loadDebts();
+  } catch (err) { toast(err.message); }
+}
+
+// Highlight the right tab and show the right controls for a view.
+function markTabs(v) {
   view = v;
   document.querySelector('main').classList.toggle('wide', v === 'year');
-  $('#viewMonth').classList.toggle('on', v === 'month');
-  $('#viewYear').classList.toggle('on', v === 'year');
+  document.querySelectorAll('.seg [data-view]').forEach(b => b.classList.toggle('on', b.dataset.view === v));
   $('#month').hidden = v !== 'month';
   $('#period').hidden = v !== 'year';
-  v === 'year' ? loadYear() : load(state?.month);
+}
+
+function setView(v) {
+  markTabs(v);
+  if (v === 'year') loadYear();
+  else if (v === 'bills') loadBills();
+  else if (v === 'debts') { debtForm = null; loadDebts(); }
+  else load(state?.month);
 }
 
 async function loadYear() {
@@ -252,7 +533,7 @@ function render() {
     <div class="tiles">
       <div class="tile"><div class="label">Money in</div><div class="value">${gbp(s.income)}</div></div>
       <div class="tile"><div class="label">Spent</div><div class="value">${gbp(s.totalOut)}</div></div>
-      <div class="tile"><div class="label">Regular bills a month</div><div class="value">${gbp(reg.monthlyTotal)}</div></div>
+      <div class="tile clickable" data-goto="bills" title="See your bills"><div class="label">Regular bills a month ›</div><div class="value">${gbp(reg.monthlyTotal)}</div></div>
       <div class="tile"><div class="label">${uncat ? 'Need a category' : 'In vs out'}</div>
         <div class="value ${uncat ? 'ahead-text' : (s.net < 0 ? 'over-text' : '')}">${uncat ? uncat : gbp(s.net)}</div></div>
     </div>`;
@@ -294,24 +575,6 @@ function render() {
   const targetCats = s.categories.filter(c => c.target != null).map(catRow).join('');
   const otherCats = s.categories.filter(c => c.target == null).map(catRow).join('');
 
-  const badge = p => ({
-    up: `<span class="ahead-text">up ${gbp(p.change)}</span>`,
-    down: `<span style="color:var(--ok)">down ${gbp(-p.change)}</span>`,
-    new: `<span class="ahead-text">new</span>`,
-    stopped: `<span style="color:var(--muted)">stopped?</span>`,
-  }[p.status] ?? '');
-  const ord = n => n + (['th','st','nd','rd'][(n % 100 - 20) % 10] || ['th','st','nd','rd'][n % 100] || 'th');
-  const regRows = reg.payments.map(p => `
-    <tr style="${p.status === 'stopped' ? 'opacity:.55' : ''}">
-      <td>${esc(p.name)}<div style="color:var(--muted);font-size:12px">${esc(p.category)} · around the ${ord(p.day)} · seen ${p.monthsSeen} months</div></td>
-      <td class="amt">${gbp(p.last)}<div style="font-size:12px">${p.perMonth > 1 ? `${p.perMonth} × ${gbp(p.last / p.perMonth)}` : badge(p)}</div></td>
-    </tr>`).join('');
-  const regCard = reg.payments.length
-    ? `<div class="card"><h2>Regular payments</h2>
-        <p style="margin:-4px 0 12px;color:var(--muted);font-size:13px">Worked out from your transactions: anything paid most months at a similar amount. Latest amount shown.</p>
-        <table><tbody>${regRows}</tbody></table></div>`
-    : '';
-
   const opts = cat => s.allCategories.map(c => `<option ${c === cat ? 'selected' : ''}>${esc(c)}</option>`).join('') + '<option value="__new">+ New category…</option>';
   const rows = s.transactions.map(t => `
     <tr class="${t.category === 'Uncategorised' ? 'uncat' : ''}" data-id="${t.id}" data-desc="${esc(t.description)}" data-amount="${t.amount}">
@@ -327,7 +590,7 @@ function render() {
         <button id="reviewDups">Review</button></div>` : '';
   $('#app').innerHTML = dupBanner + tiles +
     (targetCats ? `<div class="card"><h2>Targets</h2>${targetCats}</div>` : '') +
-    `<div class="card"><h2>Everything else this month</h2>${otherCats}</div>` + regCard +
+    `<div class="card"><h2>Everything else this month</h2>${otherCats}</div>` +
     `
      <div class="card"><h2>Transactions</h2><table><thead><tr><th>Date</th><th>Description</th><th>Category</th><th style="text-align:right">Amount</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
@@ -346,6 +609,9 @@ $('#app').addEventListener('change', async e => {
 });
 
 $('#app').addEventListener('click', async e => {
+  if (view === 'debts') { if (e.target.closest('[data-action]')) debtClick(e); return; }
+  const go = e.target.closest('[data-goto]');
+  if (go) return setView(go.dataset.goto);
   if (e.target.id === 'reviewDups') return loadDups();
   if (e.target.id === 'backToMonth') return setView('month');
   if (e.target.classList.contains('notDup')) {
@@ -368,10 +634,7 @@ $('#app').addEventListener('click', async e => {
   const cell = e.target.closest('td.cell[data-month]');
   if (cell) {
     expanded.add(cell.dataset.cat);
-    view = 'month';
-    document.querySelector('main').classList.remove('wide');
-    $('#viewMonth').classList.add('on'); $('#viewYear').classList.remove('on');
-    $('#month').hidden = false; $('#period').hidden = true;
+    markTabs('month');
     load(cell.dataset.month);
     return;
   }
@@ -432,11 +695,12 @@ $('#file').onchange = async e => {
   }
   e.target.value = '';
   toast(`${added} new transactions${filled ? `, ${filled} masked one${filled === 1 ? '' : 's'} filled in` : ''}${dup ? `, ${dup} already imported` : ''}`);
-  view === 'year' ? loadYear() : load(latest);
+  view === 'month' || view === 'dups' ? (markTabs('month'), load(latest)) : setView(view);
 };
 $('#month').onchange = e => load(e.target.value);
-$('#viewMonth').onclick = () => setView('month');
-$('#viewYear').onclick = () => setView('year');
+document.querySelectorAll('.seg [data-view]').forEach(b => b.onclick = () => setView(b.dataset.view));
+$('#app').addEventListener('submit', debtSubmit);
+$('#app').addEventListener('change', e => { if (e.target.closest('.debt-form') && e.target.name === 'type') syncFormFields(); });
 $('#period').onchange = loadYear;
 $('#app').addEventListener('keydown', e => {
   if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.cat[data-cat]')) { e.preventDefault(); e.target.click(); }
