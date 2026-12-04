@@ -1,5 +1,6 @@
 // Local web app: http://localhost:3000
 import { createServer } from 'node:http';
+import { checkRequest, SECURITY_HEADERS } from './security.js';
 import { readFileSync } from 'node:fs';
 import { parseStatement } from './csv.js';
 import { openDb, insertTransactions, recategoriseAll, setCategory, months,
@@ -31,12 +32,14 @@ function readBody(req, limit = 5_000_000) {
 }
 
 function send(res, status, body, type = 'application/json') {
-  res.writeHead(status, { 'Content-Type': type });
+  res.writeHead(status, { ...SECURITY_HEADERS, 'Content-Type': type });
   res.end(type === 'application/json' ? JSON.stringify(body) : body);
 }
 
 const server = createServer(async (req, res) => {
-  const url = new URL(req.url, `http://${req.headers.host}`);
+  const blocked = checkRequest(req);
+  if (blocked) return send(res, 403, { error: blocked });
+  const url = new URL(req.url, 'http://localhost');
   try {
     if (req.method === 'GET' && url.pathname === '/') return send(res, 200, page(), 'text/html; charset=utf-8');
 
