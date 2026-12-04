@@ -146,3 +146,23 @@ test('delete, undo, duplicates review', async () => {
   restoreTransaction(db, g.transactions[0].id);
   assert.equal(db.prepare('SELECT COUNT(*) n FROM live').get().n, 4);
 });
+
+test('regular payments: last paid and "paid in N of the last 12 months"', async () => {
+  const { findRegularPayments } = await import('../src/recurring.js');
+  const db = openDb(':memory:');
+  const tx = [];
+  // 14 months of history; a bill paid every month except two in the last year.
+  for (let i = 0; i < 14; i++) {
+    const d = new Date(Date.UTC(2025, 9 + i, 3)).toISOString().slice(0, 10);   // Oct 2025 … Nov 2026
+    if (i !== 5 && i !== 8) tx.push({ date: d, description: 'WATER CO', amount: -3600 });
+  }
+  insertTransactions(db, tx, () => 'Utilities');
+  const r = findRegularPayments(db);
+  assert.equal(r.firstMonth, '2025-10');
+  assert.equal(r.latestMonth, '2026-11');
+  assert.equal(r.windowMonths, 12);
+  const w = r.payments.find(p => p.key === 'WATER CO');
+  assert.equal(w.lastDate, '2026-11-03');
+  assert.equal(w.recentMonths, 10);   // Dec 2025 … Nov 2026, minus the two missed
+  assert.equal(w.monthsSeen, 12);
+});
