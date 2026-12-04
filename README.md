@@ -72,6 +72,14 @@ Projections assume rates stay the same and nothing new is borrowed; minimum paym
 
 Switch to **Year** at the top for this calendar year, this tax year (from 6 April) or the last 12 months. It shows each category month by month, with totals and monthly averages. A month that's noticeably above a category's average is shaded, and clicking any cell opens that month with the category expanded. Averages only count months that have transactions.
 
+## Security
+
+- The app only listens on your own computer (`127.0.0.1`), so traffic between your browser and the app never touches the network.
+- It refuses requests addressed to any other host name (blocking DNS-rebinding attacks), and only accepts changes sent from its own pages (blocking other websites from changing or deleting your data).
+- Security headers stop it from being embedded in other sites and keep responses out of caches.
+- For phone access, use Tailscale: traffic is encrypted end to end, and `tailscale serve` gives an HTTPS address (`*.ts.net`) that the app accepts. To allow another host name, set `BUDGET_ALLOWED_HOSTS`.
+- Your data lives in `data/budget.db`, which isn't encrypted by the app. Use full-disk encryption (FileVault on a Mac).
+
 ## Project layout
 
 ```
@@ -82,6 +90,7 @@ src/report.js      targets vs actual, usual spend
 src/recurring.js   regular payment detection
 src/year.js        year / tax-year / last-12-months totals
 src/debts.js       debt tracker, payoff projections, recommendation
+src/security.js    host and origin checks, security headers
 src/server.js      local web server + JSON API
 src/page.html      the dashboard
 test/              npm test
