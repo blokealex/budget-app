@@ -68,6 +68,7 @@
   .ytable td.tot, .ytable th.tot { font-weight:650; border-left:1px solid var(--line); }
   .ytable tr.foot td { font-weight:600; border-top:2px solid var(--line); }
   .ytable .tsub { display:block; font-size:11px; font-weight:400; color:var(--muted); }
+  .context { margin:0 0 14px; color:var(--muted); font-size:13px; line-height:1.5; }
   .tile.clickable { cursor:pointer; }
   .tile.clickable:hover { border-color:var(--muted); }
   .sub { color:var(--muted); font-size:12px; }
@@ -188,14 +189,18 @@ async function loadBills() {
   const rows = list => list.map(p => `
     <tr style="${p.status === 'stopped' ? 'opacity:.55' : ''}">
       <td style="white-space:nowrap;color:var(--muted)">${ord(p.day)}</td>
-      <td>${esc(p.name)}<div style="color:var(--muted);font-size:12px">${esc(p.category)} · seen ${p.monthsSeen} months</div></td>
+      <td>${esc(p.name)}<div style="color:var(--muted);font-size:12px">${esc(p.category)} · last paid ${new Date(p.lastDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} · paid in ${p.recentMonths} of the last ${reg.windowMonths} months</div></td>
       <td class="amt">${gbp(p.last)}<div style="font-size:12px">${p.perMonth > 1 ? `${p.perMonth} × ${gbp(p.last / p.perMonth)}` : badge(p)}</div></td>
     </tr>`).join('');
   const byDay = [...active].sort((a, b) => a.day - b.day);
   const stopped = reg.payments.filter(p => p.status === 'stopped');
+  const mlong = m => new Date(m + '-01').toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
   $('#app').innerHTML = `
+    <p class="context">Worked out from your transactions between <b>${mlong(reg.firstMonth)}</b> and <b>${mlong(reg.latestMonth)}</b>.
+      A regular bill is anything paid in most months at a similar amount. Each amount is the bill's <b>most recent payment</b>, not an average,
+      so the total is what your bills cost now. Bills with no payment in the last two months are listed separately.</p>
     <div class="tiles">
-      <div class="tile"><div class="label">Regular bills a month</div><div class="value">${gbp(reg.monthlyTotal)}</div></div>
+      <div class="tile"><div class="label">Regular bills a month (latest amounts)</div><div class="value">${gbp(reg.monthlyTotal)}</div></div>
       <div class="tile"><div class="label">Number of bills</div><div class="value">${active.length}</div></div>
       <div class="tile"><div class="label">New or gone up</div><div class="value ${changed.length ? 'ahead-text' : ''}">${changed.length}</div></div>
     </div>
@@ -205,9 +210,9 @@ async function loadBills() {
         <div class="nums">${gbp(v)}</div></div>`).join('')}
     </div>
     <div class="card"><h2>Through the month</h2>
-      <p style="margin:-4px 0 12px;color:var(--muted);font-size:13px">Worked out from your transactions: anything paid most months at a similar amount. Latest amount shown, in the order they usually go out.</p>
+      <p style="margin:-4px 0 12px;color:var(--muted);font-size:13px">In the order they usually go out (the day shown is the bill's usual payment day).</p>
       <table><tbody>${rows(byDay)}</tbody></table></div>
-    ${stopped.length ? `<div class="card"><h2>Seem to have stopped</h2><table><tbody>${rows(stopped)}</tbody></table></div>` : ''}`;
+    ${stopped.length ? `<div class="card"><h2>Seem to have stopped</h2><p style="margin:-4px 0 12px;color:var(--muted);font-size:13px">Paid regularly before, but not in the last two months. Not included in the total.</p><table><tbody>${rows(stopped)}</tbody></table></div>` : ''}`;
 }
 
 // ---------------------------------------------------------------- Debts ----
