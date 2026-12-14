@@ -770,7 +770,6 @@ function renderCash() {
     <div class="tile"><div class="label">Balance now</div><div class="value ${b.amount < 0 ? 'over-text' : ''}">${b.amount < 0 ? '−' : ''}${gbp(Math.abs(b.amount))}</div>
       <div class="sub ${stale > 7 && b.source !== 'entered' ? 'ahead-text' : ''}">${source}</div></div>
     <div class="tile"><div class="label">Bills still to go out</div><div class="value">${gbp(c.billsDue)}</div><div class="sub">before ${niceDay(c.payday.date)}</div></div>
-    ${c.moneyIn ? `<div class="tile"><div class="label">Money still coming in</div><div class="value" style="color:var(--ok)">${gbp(c.moneyIn)}</div><div class="sub">e.g. child benefit</div></div>` : ''}
     <div class="tile"><div class="label">Lowest point</div><div class="value ${c.lowest.amount < 0 ? 'over-text' : ''}">${c.lowest.amount < 0 ? '−' : ''}${gbp(Math.abs(c.lowest.amount))}</div><div class="sub">${niceDay(c.lowest.date)}</div></div>
   </div>`;
 
@@ -784,7 +783,7 @@ function renderCash() {
     ${outgoings.length ? `<table class="cash-table"><thead><tr><th>When</th><th>What</th><th style="text-align:right">Amount</th><th style="text-align:right">Balance after</th></tr></thead>
       <tbody><tr><td>${niceDay(c.today)}</td><td>Balance now</td><td></td><td class="amt ${b.amount < 0 ? 'over-text' : ''}">${b.amount < 0 ? '−' : ''}${gbp(Math.abs(b.amount))}</td></tr>${rows}</tbody></table>`
       : '<p class="sub">No regular bills due before payday.</p>'}
-    ${c.moneyIn ? `<p class="small-print">Money coming in before payday (${gbp(c.moneyIn)}) isn't listed but is included in the balances.</p>` : ''}
+    ${c.moneyIn ? `<p class="small-print">Smaller regular money in before payday isn't listed but is included in the balances.</p>` : ''}
     <p class="small-print">Bills are your regular payments (see the Bills tab), expected on their usual day. Weekend dates move to the next working day; pay on a weekend comes the working day before. Anything not regular, like the weekly shop, comes out of the "safe to spend" figure.</p>
   </div>`;
 

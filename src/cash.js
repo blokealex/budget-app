@@ -63,6 +63,33 @@ function nextExpected({ lastDate, day: dom, isPay, lastWorking }, today) {
   return null;
 }
 
+/**
+ * Payments every 1, 2 or 4 weeks (e.g. child benefit, paid every fourth
+ * Monday) drift through the month, so they're projected by the gap between
+ * them instead of by day of the month. Returns null for monthly payments.
+ */
+function weeklyStep(dates) {
+  if (dates.length < 3) return null;
+  const sorted = [...dates].sort();
+  const gaps = sorted.slice(1).map((d, i) => daysBetween(sorted[i], d));
+  for (const step of [7, 14, 28]) if (gaps.every(g => Math.abs(g - step) <= 1)) return step;
+  return null;
+}
+
+function nextByStep(lastDate, step, today) {
+  let d = lastDate;
+  while (true) {
+    d = addDays(d, step);
+    if (d > today) return { date: d, late: false };
+    if (daysBetween(d, today) <= 5) return { date: today, late: true };
+  }
+}
+
+const nextIncome = (inc, today, opts) => {
+  const step = weeklyStep(inc.recent.map(r => r.date));
+  return step ? nextByStep(inc.latest.date, step, today) : nextExpected({ lastDate: inc.latest.date, day: inc.day, isPay: true, ...opts }, today);
+};
+
 // ---- Balance now -------------------------------------------------------------
 
 export function currentBalance(db, today) {
@@ -87,8 +114,7 @@ export function cashForecast(db, { today = new Date().toISOString().slice(0, 10)
   const pays = incoming.filter(i => i.latest.amount >= 50000);
   const others = incoming.filter(i => i.latest.amount < 50000);
   const payDates = pays.map(p => {
-    const lastWorking = p.day >= 25;
-    const n = nextExpected({ lastDate: p.latest.date, day: p.day, isPay: true, lastWorking }, today);
+    const n = nextIncome(p, today, { lastWorking: p.day >= 25 });
     return n && { name: p.name, date: n.date, amount: p.latest.amount };
   }).filter(Boolean).sort((a, b) => a.date.localeCompare(b.date));
   const payday = payDates.find(p => p.date > today) ?? null;
@@ -103,7 +129,7 @@ export function cashForecast(db, { today = new Date().toISOString().slice(0, 10)
     if (n && n.date < payday.date) events.push({ date: n.date, name: b.name, category: b.category, amount: -b.last, late: n.late, kind: 'bill' });
   }
   for (const o of others) {
-    const n = nextExpected({ lastDate: o.latest.date, day: o.day, isPay: true }, today);
+    const n = nextIncome(o, today);
     if (n && n.date < payday.date) events.push({ date: n.date, name: o.name, amount: o.latest.amount, late: n.late, kind: 'in' });
   }
   events.sort((a, b) => a.date.localeCompare(b.date) || a.amount - b.amount);

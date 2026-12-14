@@ -66,7 +66,7 @@ You can also import HSBC current account **statements as PDFs** (the monthly sta
 
 - **Balance now:** type it in from your banking app (best), or the app uses the closing balance from your latest PDF statement or midata download, plus anything imported since. It shows where the figure came from and how old it is.
 - **Next payday:** whichever regular pay (£500 or more) is due next. Pay on the last working day of the month is treated as such; otherwise weekend pay comes the working day before, and weekend bills the next working day.
-- **Safe to spend until payday:** the **lowest** the balance gets before payday, once the regular bills still to come (and smaller regular money in, like child benefit) are taken into account, as a total, a day and a week. If it goes below zero the tab says how short you'll be, when, and how much overdraft is left (set your arranged overdraft limit at the bottom).
+- **Safe to spend until payday:** the **lowest** the balance gets before payday, once the regular bills still to come (and smaller regular money in, like child benefit, which is projected every 1, 2 or 4 weeks if that’s how it arrives) are taken into account, as a total, a day and a week. If it goes below zero the tab says how short you'll be, when, and how much overdraft is left (set your arranged overdraft limit at the bottom).
 - **Still to come:** a timeline of each bill and payment in, with the balance after each. A bill that's a few days late and hasn't shown yet is still counted and flagged.
 
 Anything irregular, like the weekly shop, isn't counted as a bill: it comes out of the "safe to spend" figure.
