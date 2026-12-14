@@ -458,6 +458,23 @@ const pct = x => x == null ? '' : `${x >= 0 ? '+' : '−'}${Math.abs(x).toFixed(
 const shortDate = d => new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 
 // Step chart of yearly pay over time, one line per person.
+// A smooth line through the points that never overshoots them (monotone
+// cubic), so a pay rise curves up to the new figure without dipping first.
+function smoothPath(pts) {
+  const n = pts.length;
+  if (n < 2) return n ? `M${pts[0][0].toFixed(1)},${pts[0][1].toFixed(1)}` : '';
+  const dx = [], m = [];
+  for (let i = 0; i < n - 1; i++) { dx[i] = Math.max(pts[i + 1][0] - pts[i][0], 0.01); m[i] = (pts[i + 1][1] - pts[i][1]) / dx[i]; }
+  const t = pts.map((_, i) => i === 0 ? m[0] : i === n - 1 ? m[n - 2]
+    : m[i - 1] * m[i] <= 0 ? 0 : 3 * (dx[i - 1] + dx[i]) / ((2 * dx[i] + dx[i - 1]) / m[i - 1] + (dx[i] + 2 * dx[i - 1]) / m[i]));
+  let d = `M${pts[0][0].toFixed(1)},${pts[0][1].toFixed(1)}`;
+  for (let i = 0; i < n - 1; i++) {
+    const h = dx[i] / 3;
+    d += `C${(pts[i][0] + h).toFixed(1)},${(pts[i][1] + t[i] * h).toFixed(1)} ${(pts[i + 1][0] - h).toFixed(1)},${(pts[i + 1][1] - t[i + 1] * h).toFixed(1)} ${pts[i + 1][0].toFixed(1)},${pts[i + 1][1].toFixed(1)}`;
+  }
+  return d;
+}
+
 function payChart(people) {
   const series = people.filter(p => p.history.length).map(p => ({ name: p.person, pts: p.history.map(h => ({ d: h.from_date, v: h.total })) }));
   if (!series.length) return '';
@@ -470,17 +487,19 @@ function payChart(people) {
   const y = v => T + (1 - v / vMax) * (H - T - B);
   const colours = ['var(--ink)', 'var(--ok)', 'var(--warn)', 'var(--bad)'];
   const paths = series.map((s, i) => {
-    let d = '';
-    s.pts.forEach((p, j) => {
-      d += j === 0 ? `M${x(p.d).toFixed(1)},${y(p.v).toFixed(1)}` : `H${x(p.d).toFixed(1)}V${y(p.v).toFixed(1)}`;
-    });
-    d += `H${x(today).toFixed(1)}`;
+    const pts = s.pts.map(p => [x(p.d), y(p.v)]);
+    const end = x(today);
+    if (end > pts.at(-1)[0] + 1) pts.push([end, pts.at(-1)[1]]);   // carry the current pay on to today
+    const d = smoothPath(pts);
     return `<path d="${d}" fill="none" stroke="${colours[i % 4]}" stroke-width="2.5"/>` +
       s.pts.map(p => `<circle cx="${x(p.d).toFixed(1)}" cy="${y(p.v).toFixed(1)}" r="3" fill="${colours[i % 4]}"><title>${esc(s.name)} from ${shortDate(p.d)}: ${gbp(p.v)}</title></circle>`).join('');
   }).join('');
   const ticks = [0, 0.25, 0.5, 0.75, 1].map(f => vMax * f);
+  // Label every 1, 2, 5 or 10 years so the labels never run into each other.
+  const pxPerYear = (W - L - R) / Math.max((t1 - t0) / 31557600000, 1);
+  const step = [1, 2, 5, 10].find(n => n * pxPerYear >= 40) ?? 20;
   const years = [];
-  for (let yr = new Date(t0).getFullYear() + 1; yr <= new Date(t1).getFullYear(); yr++) years.push(`${yr}-01-01`);
+  for (let yr = new Date(t0).getFullYear() + 1; yr <= new Date(t1).getFullYear(); yr++) if (yr % step === 0) years.push(`${yr}-01-01`);
   return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Yearly pay over time">
     ${ticks.map(v => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end" font-size="11" fill="var(--muted)">£${Math.round(v / 100000)}k</text>`).join('')}
     ${years.map(d => `<text x="${x(d)}" y="${H - 6}" text-anchor="middle" font-size="11" fill="var(--muted)">${d.slice(0, 4)}</text>`).join('')}
