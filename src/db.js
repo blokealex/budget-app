@@ -34,6 +34,9 @@ export function openDb(path = DB_PATH) {
     );
 
     -- Date + amount pairs you've said are genuinely separate payments.
+    CREATE TABLE IF NOT EXISTS separate_payees (
+      description TEXT PRIMARY KEY
+    );
     CREATE TABLE IF NOT EXISTS not_duplicates (
       date   TEXT NOT NULL,
       amount INTEGER NOT NULL,
@@ -128,16 +131,41 @@ export function restoreTransaction(db, id) {
 
 // Groups of live transactions with the same date and amount that you haven't
 // marked as genuinely separate. Money out and in both count.
+const payee = d => String(d).toUpperCase().replace(/\s+/g, ' ').trim();
+
+// Same date and amount, unless already marked as separate. A group whose
+// descriptions are all different and all remembered as separate payees
+// (e.g. two kids' standing orders) is never flagged again; two rows with
+// the same description still are, as those are likely real duplicates.
 export function possibleDuplicates(db) {
   const groups = db.prepare(`SELECT date, amount, COUNT(*) AS n FROM live
     WHERE NOT EXISTS (SELECT 1 FROM not_duplicates nd WHERE nd.date = live.date AND nd.amount = live.amount)
     GROUP BY date, amount HAVING n > 1 ORDER BY date DESC`).all();
   const rows = db.prepare('SELECT * FROM live WHERE date = ? AND amount = ? ORDER BY id');
-  return groups.map(g => ({ date: g.date, amount: g.amount, transactions: rows.all(g.date, g.amount) }));
+  // Learn payees from groups marked separate before payees were remembered.
+  if (!db.prepare('SELECT 1 FROM separate_payees LIMIT 1').get())
+    for (const nd of db.prepare('SELECT date, amount FROM not_duplicates').all()) rememberPayees(db, nd.date, nd.amount);
+  const known = new Set(db.prepare('SELECT description FROM separate_payees').all().map(r => r.description));
+  return groups.map(g => ({ date: g.date, amount: g.amount, transactions: rows.all(g.date, g.amount) }))
+    .filter(g => {
+      const names = g.transactions.map(t => payee(t.description));
+      return !(new Set(names).size === names.length && names.every(n => known.has(n)));
+    });
 }
 
+// Marks this group as separate payments, and remembers the payees when their
+// descriptions differ, so the same pair isn't asked about in later months.
 export function markNotDuplicates(db, date, amount) {
   db.prepare('INSERT OR IGNORE INTO not_duplicates (date, amount) VALUES (?, ?)').run(date, amount);
+  rememberPayees(db, date, amount);
+}
+
+function rememberPayees(db, date, amount) {
+  const names = db.prepare('SELECT description FROM live WHERE date = ? AND amount = ?').all(date, amount).map(r => payee(r.description));
+  if (names.length > 1 && new Set(names).size === names.length) {
+    const add = db.prepare('INSERT OR IGNORE INTO separate_payees (description) VALUES (?)');
+    names.forEach(n => add.run(n));
+  }
 }
 
 // Re-apply rules to every transaction not categorised by hand.

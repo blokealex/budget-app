@@ -178,7 +178,7 @@ async function loadDups() {
   const day = d => new Date(d).toLocaleDateString('en-GB', { weekday:'short', day:'numeric', month:'short', year:'numeric' });
   $('#app').innerHTML = `<div class="card">
     <div class="dup-head" style="margin-bottom:4px"><h2 style="margin:0">Possible duplicates</h2><button id="backToMonth">Back</button></div>
-    <p style="margin:0 0 8px;color:var(--muted);font-size:13px">Transactions with the same date and amount. Delete any extra copies, or mark the group as separate payments (e.g. two kids' subs) and it won't be shown again.</p>
+    <p style="margin:0 0 8px;color:var(--muted);font-size:13px">Transactions with the same date and amount. Delete any extra copies, or mark the group as separate payments (e.g. two kids' subs). If the descriptions differ, the same payees won't be flagged again in later months.</p>
     ${groups.map(g => `<div class="dup-group" data-date="${g.date}" data-amount="${g.amount}">
       <div class="dup-head"><span>${day(g.date)} · ${gbp(g.amount)} · ${g.transactions.length} transactions</span>
         <button class="notDup">They're separate payments</button></div>

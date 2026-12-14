@@ -78,3 +78,26 @@ test('no pay history yet', () => {
   assert.equal(f.payday, null);
   assert.match(f.note, /No regular pay/);
 });
+
+test('payments marked as separate stay separate in later months', async () => {
+  const { possibleDuplicates, markNotDuplicates } = await import('../src/db.js');
+  const db = openDb(':memory:');
+  const kid = (date, who) => ({ date, description: `SMITH ${who} POCKET MONEY`, amount: -1000 });
+  insertTransactions(db, [kid('2026-10-01', 'A'), kid('2026-10-01', 'B')], () => 'Kids');
+  assert.equal(possibleDuplicates(db).length, 1);
+  markNotDuplicates(db, '2026-10-01', -1000);
+  insertTransactions(db, [kid('2026-11-01', 'A'), kid('2026-11-01', 'B'), { date: '2026-11-01', description: 'OTHER SHOP', amount: -1000 }], () => 'Kids');
+  // A third, different payee on the same day is still worth a look.
+  assert.equal(possibleDuplicates(db).length, 1);
+  insertTransactions(db, [kid('2026-12-01', 'A'), kid('2026-12-01', 'B')], () => 'Kids');
+  assert.deepEqual(possibleDuplicates(db).map(g => g.date), ['2026-11-01']);
+});
+
+test('pairs marked separate before this change are learned too', async () => {
+  const { possibleDuplicates } = await import('../src/db.js');
+  const db = openDb(':memory:');
+  const kid = (date, who) => ({ date, description: `SMITH ${who} POCKET MONEY`, amount: -1000 });
+  insertTransactions(db, [kid('2026-10-01', 'A'), kid('2026-10-01', 'B'), kid('2026-11-01', 'A'), kid('2026-11-01', 'B')], () => 'Kids');
+  db.prepare("INSERT INTO not_duplicates (date, amount) VALUES ('2026-10-01', -1000)").run();
+  assert.deepEqual(possibleDuplicates(db), []);
+});
