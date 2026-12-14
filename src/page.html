@@ -101,6 +101,19 @@
   .debt-form small { font-size:11px; }
   .form-actions { display:flex; gap:8px; margin-top:12px; }
   @media (max-width: 600px) { .compare { grid-template-columns:1fr 1fr; } .compare .arrow { display:none; } .compare .saving { grid-column:1 / -1; text-align:left; } .debt-mid svg { display:none; } .seg button { padding:6px 9px; } }
+  .income-actions { display:flex; gap:8px; flex-wrap:wrap; margin:0 0 16px; }
+  .badge { display:inline-block; font-size:12px; padding:2px 8px; border-radius:99px; white-space:nowrap; }
+  .badge.ok { background:color-mix(in srgb, var(--ok) 15%, transparent); color:var(--ok); }
+  .badge.warn { background:color-mix(in srgb, var(--warn) 18%, transparent); color:var(--warn); }
+  .breakdown { margin-top:10px; font-size:14px; }
+  .person details { margin-top:12px; }
+  .person summary { cursor:pointer; color:var(--muted); font-size:13px; font-weight:600; }
+  .small-table { font-size:13px; margin-top:6px; }
+  .small-table th { font-size:12px; }
+  .slip-form .grid, .pay-form .grid, .fromnet-form .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(190px, 1fr)); gap:10px 14px; }
+  .slip-form label, .pay-form label, .fromnet-form label { display:flex; flex-direction:column; gap:4px; font-size:13px; color:var(--muted); }
+  .slip-form input, .pay-form input, .fromnet-form input, .fromnet-form select { color:var(--ink); }
+  .whatif-form, .children-form { display:flex; gap:10px; align-items:center; flex-wrap:wrap; font-size:14px; }
   #toast { position:fixed; left:50%; bottom:20px; transform:translateX(-50%); background:var(--ink); color:var(--bg);
            padding:10px 16px; border-radius:8px; opacity:0; transition:opacity .2s; pointer-events:none; }
   #toast.show { opacity:1; pointer-events:auto; }
@@ -124,7 +137,7 @@
     <div style="display:flex; gap:14px; align-items:center">
       <h1>Budget</h1>
       <div class="seg" role="tablist">
-        <button id="viewMonth" data-view="month" class="on" role="tab">Month</button><button id="viewYear" data-view="year" role="tab">Year</button><button id="viewBills" data-view="bills" role="tab">Bills</button><button id="viewDebts" data-view="debts" role="tab">Debts</button>
+        <button id="viewMonth" data-view="month" class="on" role="tab">Month</button><button id="viewYear" data-view="year" role="tab">Year</button><button id="viewBills" data-view="bills" role="tab">Bills</button><button id="viewDebts" data-view="debts" role="tab">Debts</button><button id="viewIncome" data-view="income" role="tab">Income</button>
       </div>
     </div>
     <div style="display:flex; gap:8px; flex-wrap:wrap">
@@ -412,6 +425,289 @@ async function debtSubmit(e) {
   } catch (err) { toast(err.message); }
 }
 
+// --------------------------------------------------------------- Income ----
+let incomeState = null, incomeForm = null, incomeWhatIf = null, fromNet = null;
+// incomeForm: null | 'payslip' | 'pay' | {payFor: prefill}
+
+async function loadIncome() {
+  const q = new URLSearchParams();
+  if (incomeWhatIf) { q.set('wi_person', incomeWhatIf.person); q.set('wi_salary', incomeWhatIf.salary); if (incomeWhatIf.allowance !== '') q.set('wi_allowance', incomeWhatIf.allowance); if (incomeWhatIf.from) q.set('wi_from', incomeWhatIf.from); }
+  const r = await fetch('/api/income?' + q);
+  incomeState = await r.json();
+  renderIncome();
+}
+
+const p2 = p => p == null ? '' : (p / 100).toFixed(2);
+const pct = x => x == null ? '' : `${x >= 0 ? '+' : '−'}${Math.abs(x).toFixed(1)}%`;
+const shortDate = d => new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+
+// Step chart of yearly pay over time, one line per person.
+function payChart(people) {
+  const series = people.filter(p => p.history.length).map(p => ({ name: p.person, pts: p.history.map(h => ({ d: h.from_date, v: h.total })) }));
+  if (!series.length) return '';
+  const today = incomeState.today;
+  const all = series.flatMap(s => s.pts);
+  const t0 = Math.min(...all.map(p => Date.parse(p.d))), t1 = Date.parse(today);
+  const vMax = Math.max(...all.map(p => p.v)) * 1.08;
+  const W = 640, H = 200, L = 52, R = 10, T = 10, B = 24;
+  const x = d => L + (Date.parse(d) - t0) / Math.max(t1 - t0, 1) * (W - L - R);
+  const y = v => T + (1 - v / vMax) * (H - T - B);
+  const colours = ['var(--ink)', 'var(--ok)', 'var(--warn)', 'var(--bad)'];
+  const paths = series.map((s, i) => {
+    let d = '';
+    s.pts.forEach((p, j) => {
+      d += j === 0 ? `M${x(p.d).toFixed(1)},${y(p.v).toFixed(1)}` : `H${x(p.d).toFixed(1)}V${y(p.v).toFixed(1)}`;
+    });
+    d += `H${x(today).toFixed(1)}`;
+    return `<path d="${d}" fill="none" stroke="${colours[i % 4]}" stroke-width="2.5"/>` +
+      s.pts.map(p => `<circle cx="${x(p.d).toFixed(1)}" cy="${y(p.v).toFixed(1)}" r="3" fill="${colours[i % 4]}"><title>${esc(s.name)} from ${shortDate(p.d)}: ${gbp(p.v)}</title></circle>`).join('');
+  }).join('');
+  const ticks = [0, 0.25, 0.5, 0.75, 1].map(f => vMax * f);
+  const years = [];
+  for (let yr = new Date(t0).getFullYear() + 1; yr <= new Date(t1).getFullYear(); yr++) years.push(`${yr}-01-01`);
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Yearly pay over time">
+    ${ticks.map(v => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end" font-size="11" fill="var(--muted)">£${Math.round(v / 100000)}k</text>`).join('')}
+    ${years.map(d => `<text x="${x(d)}" y="${H - 6}" text-anchor="middle" font-size="11" fill="var(--muted)">${d.slice(0, 4)}</text>`).join('')}
+    ${paths}
+  </svg>
+  <div class="sub" style="display:flex;gap:14px;flex-wrap:wrap">${series.map((s, i) => `<span><span style="color:${colours[i % 4]}">━</span> ${esc(s.name)}</span>`).join('')}<span>Yearly pay including allowances, after any part-time adjustment</span></div>`;
+}
+
+function checkBadge(c) {
+  if (c.status === 'ok') return '<span class="badge ok" title="Tax and NI match the rules">✓ checks out</span>';
+  if (c.status === 'check') return `<span class="badge warn" title="Expected tax ${gbp(c.expected.tax)}, NI ${gbp(c.expected.ni)}">Check: ${[c.diff.tax ? `tax ${c.diff.tax > 0 ? '+' : ''}${gbp(c.diff.tax)}` : '', c.diff.ni ? `NI ${c.diff.ni > 0 ? '+' : ''}${gbp(c.diff.ni)}` : ''].filter(Boolean).join(', ')}</span>`;
+  return `<span class="sub" title="${esc(c.reason)}">not checked</span>`;
+}
+
+function payslipFormHtml(people, prefill = {}) {
+  const f = (name, label, attrs = '') => `<label>${label}<input name="${name}" ${attrs} value="${esc(prefill[name] ?? '')}"></label>`;
+  return `<form class="slip-form">
+    <datalist id="people">${people.map(p => `<option value="${esc(p)}">`).join('')}</datalist>
+    <div class="grid">
+      ${f('person', 'Person', 'list="people" required')}
+      ${f('pay_date', 'Pay date', 'type="date" required')}
+      ${f('employer', 'Employer')}
+      ${f('tax_code', 'Tax code', 'placeholder="e.g. 1257L or 1257L/1"')}
+      ${f('pensionable', 'Pensionable pay £', 'inputmode="decimal" placeholder="Basic pay"')}
+      ${f('non_pensionable', 'Other pay £', 'inputmode="decimal" placeholder="Allowances, bonus"')}
+      ${f('pension', 'Pension £', 'inputmode="decimal"')}
+      ${f('pre_tax', 'Other before-tax deductions £', 'inputmode="decimal"')}
+      ${f('tax', 'Tax £', 'inputmode="decimal"')}
+      ${f('ni', 'NI £', 'inputmode="decimal"')}
+      ${f('post_tax', 'Other after-tax deductions £', 'inputmode="decimal"')}
+      ${f('net', 'Net pay £', 'inputmode="decimal" required')}
+    </div>
+    <div class="form-actions"><button type="submit" class="primary">Save payslip</button><button type="button" data-iaction="cancel">Cancel</button></div>
+  </form>`;
+}
+
+function payFormHtml(people, prefill = {}) {
+  const f = (name, label, attrs = '') => `<label>${label}<input name="${name}" ${attrs} value="${esc(prefill[name] ?? '')}"></label>`;
+  return `<form class="pay-form">
+    <datalist id="people2">${people.map(p => `<option value="${esc(p)}">`).join('')}</datalist>
+    <div class="grid">
+      ${f('person', 'Person', 'list="people2" required')}
+      ${f('from_date', 'From', 'type="date" required')}
+      ${f('employer', 'Employer')}
+      ${f('salary', 'Salary £ a year (pensionable, full-time)', 'inputmode="decimal" required')}
+      ${f('allowance', 'Allowances £ a year (not pensionable)', 'inputmode="decimal"')}
+      ${f('factor', 'Share paid (1 = full-time)', 'inputmode="decimal" placeholder="1"')}
+      ${f('pension_rate', 'Pension %', 'inputmode="decimal"')}
+      ${f('tax_code', 'Tax code', 'placeholder="1257L"')}
+    </div>
+    <div class="sub" style="margin-top:6px">For term-time or part-time pay, “share paid” is the fraction of the full-time salary actually paid, e.g. 38.4 ÷ 52 = 0.738.</div>
+    <div class="form-actions"><button type="submit" class="primary">Save pay change</button><button type="button" data-iaction="cancel">Cancel</button></div>
+  </form>`;
+}
+
+function renderIncome() {
+  const o = incomeState;
+  const people = o.people;
+  const h = o.household;
+  const actions = `<div class="income-actions">
+    <button data-iaction="add-payslip" class="primary">+ Add payslip</button>
+    <button data-iaction="add-pay">+ Add pay change</button>
+    <input type="file" id="incomeFile" accept=".csv,text/csv" hidden>
+    <button data-iaction="import">Import pay history (CSV)</button>
+  </div>
+  ${incomeForm === 'payslip' ? `<div class="card"><h2>Add a payslip</h2>${payslipFormHtml(people)}</div>` : ''}
+  ${incomeForm === 'pay' || incomeForm?.payFor ? `<div class="card"><h2>Add a pay change</h2>${payFormHtml(people, incomeForm?.payFor)}</div>` : ''}`;
+
+  if (!people.length) {
+    $('#app').innerHTML = `<div class="card empty">No pay history yet. Add a pay change (your salary from a date) or a payslip,
+      or import your history from a CSV file.</div>${actions}${fromNetCard(o)}`;
+    return;
+  }
+
+  const tiles = `<div class="tiles">
+    <div class="tile"><div class="label">Take-home a month${people.length > 1 ? ' (together)' : ''}</div><div class="value">${gbp(h.latestNet)}</div><div class="sub">latest payslips, or estimated</div></div>
+    <div class="tile"><div class="label">Pay a year (before tax)</div><div class="value">${gbp(h.annualNow)}</div></div>
+    <div class="tile"><div class="label">Change in a year</div><div class="value ${h.changeYear > 0 ? '' : ''}" style="color:${h.changeYear > 0 ? 'var(--ok)' : 'inherit'}">${h.changeYear == null ? '–' : pct(h.changeYearPct)}</div><div class="sub">${h.changeYear == null ? 'needs a year of history' : `${h.changeYear >= 0 ? '+' : '−'}${gbp(Math.abs(h.changeYear))} a year`}</div></div>
+    <div class="tile"><div class="label">Tax and NI this tax year</div><div class="value">${gbp(h.taxThisYear)}</div><div class="sub">${o.year}, from payslips</div></div>
+  </div>`;
+
+  // Child benefit charge
+  const cb = o.childBenefitCharge;
+  const cbCard = `<div class="card"><h2>Child benefit charge ${o.year}</h2>
+    <form class="children-form"><label>Children getting child benefit <input name="children" inputmode="numeric" value="${o.children || ''}" style="width:50px"></label> <button type="submit">Save</button></form>
+    ${!cb ? `<p class="sub" style="margin-top:8px">${o.children ? 'Add pay history to estimate the charge.' : 'Enter the number of children to check the High Income Child Benefit Charge.'}</p>` : `
+    <div class="compare" style="grid-template-columns:repeat(3,1fr)">
+      <div><div class="label">${esc(cb.person)}'s adjusted net income</div><b>${gbp(Math.round(cb.ani * 100))}</b><div class="sub">${cb.estimatedMonths ? `${12 - cb.estimatedMonths} months from payslips, ${cb.estimatedMonths} estimated` : 'all from payslips'}</div></div>
+      <div><div class="label">Charge (${cb.percent}% of ${gbp(Math.round(cb.childBenefit * 100))})</div><b>${gbp(Math.round(cb.charge * 100))}</b><div class="sub">1% for every £200 over £60,000</div></div>
+      <div><div class="label">Tax code ${esc(cb.taxCode ?? '?')} collects about</div><b>${cb.collects == null ? '–' : gbp(Math.round(cb.collects * 100))}</b><div class="sub">extra tax a year vs the standard allowance</div></div>
+    </div>
+    ${cb.gap != null && Math.abs(cb.gap) > 100 ? `<div class="warn">The tax code collects about <b>${gbp(Math.round(Math.abs(cb.gap) * 100))} ${cb.gap > 0 ? 'more' : 'less'}</b> than this year's charge. It may include last year's charge or another adjustment. Check the breakdown in the HMRC app ("Check your Income Tax for the current year") or your tax code notice${cb.gap > 0 ? '' : ', or you may owe tax after the year ends'}.</div>`
+      : cb.gap != null ? '<div class="sub" style="margin-top:6px">The tax code looks about right for this year\'s charge.</div>' : ''}
+    <p class="small-print">Adjusted net income here is pay minus pension contributions; other income such as savings interest above your allowance would add to it. Estimates, not tax advice.</p>`}
+  </div>`;
+
+  // People
+  const personCards = o.byPerson.map(p => {
+    const c = p.current, m = p.currentMonthly, s = p.latestSlip;
+    const hist = [...p.history].reverse().map(x => `<tr>
+        <td>${shortDate(x.from_date)}</td><td>${esc(x.employer ?? '')}</td>
+        <td class="amt">${gbp(x.salary)}${x.allowance ? `<div class="sub">+ ${gbp(x.allowance)} allowance</div>` : ''}${x.factor !== 1 ? `<div class="sub">× ${+x.factor.toFixed(4)} = ${gbp(x.total)}</div>` : ''}</td>
+        <td class="amt">${x.changePct == null ? '' : `<span style="color:${x.changePct >= 0 ? 'var(--ok)' : 'var(--bad)'}">${pct(x.changePct)}</span>`}</td>
+        <td style="width:1%"><button class="del" data-iaction="del-pay" data-id="${x.id}" title="Delete" aria-label="Delete">×</button></td></tr>`).join('');
+    const slips = p.payslips.slice(0, 12).map(x => `<tr>
+        <td style="white-space:nowrap">${shortDate(x.pay_date)}${x.label ? `<div class="sub">${esc(x.label)}</div>` : ''}</td>
+        <td class="amt">${x.pensionable != null ? gbp(x.pensionable + (x.non_pensionable ?? 0)) : '–'}</td>
+        <td class="amt">${x.pension != null ? gbp(x.pension) : '–'}</td>
+        <td class="amt">${x.tax != null ? gbp(x.tax) : '–'}</td>
+        <td class="amt">${x.ni != null ? gbp(x.ni) : '–'}</td>
+        <td class="amt"><b>${gbp(x.net)}</b></td>
+        <td>${checkBadge(x.check)}${x.bank ? `<div class="sub" title="${esc(x.bank.description)}">✓ in bank ${new Date(x.bank.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}</div>` : ''}</td>
+        <td style="width:1%"><button class="del" data-iaction="del-slip" data-id="${x.id}" title="Delete" aria-label="Delete">×</button></td></tr>`).join('');
+    return `<div class="card person">
+      <div class="debt-top"><div><div class="debt-name">${esc(p.person)}</div>
+        <div class="sub">${c ? `${esc(c.employer ?? '')}${c.pension_rate != null ? ` · ${c.pension_rate}% pension` : ''}${p.currentTaxCode ? ` · tax code ${esc(p.currentTaxCode)}` : ''}` : 'No current pay set'}</div></div>
+        ${c ? `<div style="text-align:right"><div class="debt-bal">${gbp(Math.round((c.salary + c.allowance) * c.factor))}<span class="sub"> a year</span></div>
+          ${c.factor !== 1 ? `<div class="sub">${gbp(c.salary)} full-time × ${+c.factor.toFixed(4)}</div>` : ''}</div>` : ''}
+      </div>
+      ${m ? `<div class="breakdown">Expected each month: <b>${gbp(Math.round(m.gross * 100))}</b> gross − ${gbp(Math.round(m.pension * 100))} pension − ${gbp(Math.round(m.tax * 100))} tax − ${gbp(Math.round(m.ni * 100))} NI = <b>${gbp(Math.round(m.net * 100))}</b> take-home</div>` : ''}
+      ${s && m && Math.abs(s.net - Math.round(m.net * 100)) > 500 ? `<div class="warn">Latest payslip (${shortDate(s.pay_date)}) take-home was ${gbp(s.net)}, ${gbp(Math.abs(s.net - Math.round(m.net * 100)))} ${s.net > m.net * 100 ? 'more' : 'less'} than expected from the current pay. Is the pay history up to date?</div>` : ''}
+      <details ${p.history.length ? 'open' : ''}><summary>Pay history (${p.history.length})</summary>
+        <table class="small-table"><thead><tr><th>From</th><th>Employer</th><th style="text-align:right">Salary</th><th style="text-align:right">Change</th><th></th></tr></thead><tbody>${hist}</tbody></table></details>
+      <details><summary>Payslips (${p.payslips.length})</summary>
+        ${p.payslips.length ? `<table class="small-table"><thead><tr><th>Paid</th><th style="text-align:right">Gross</th><th style="text-align:right">Pension</th><th style="text-align:right">Tax</th><th style="text-align:right">NI</th><th style="text-align:right">Net</th><th>Check</th><th></th></tr></thead><tbody>${slips}</tbody></table>${p.payslips.length > 12 ? `<div class="sub">Showing the latest 12.</div>` : ''}` : '<p class="sub">No payslips yet.</p>'}
+      </details>
+    </div>`;
+  }).join('');
+
+  // What-if
+  const w = o.whatIf, wi = incomeWhatIf ?? {};
+  const whatIfCard = `<div class="card"><h2>What would a pay rise mean?</h2>
+    <form class="whatif-form">
+      <label>Person <select name="person">${o.byPerson.filter(p => p.current).map(p => `<option ${wi.person === p.person ? 'selected' : ''}>${esc(p.person)}</option>`).join('')}</select></label>
+      <label>New salary £ <input name="salary" inputmode="decimal" value="${esc(wi.salary ?? '')}" style="width:100px" required></label>
+      <label>Allowance £ <input name="allowance" inputmode="decimal" value="${esc(wi.allowance ?? '')}" placeholder="same" style="width:80px"></label>
+      <label>From <input name="from" type="date" value="${esc(wi.from ?? '')}"></label>
+      <button type="submit">Show me</button>
+    </form>
+    ${w ? `<div class="compare" style="grid-template-columns:1fr auto 1fr 1fr">
+        <div><div class="label">Take-home now</div><b>${gbp(Math.round(w.netNow * 100))}</b><div class="sub">a month</div></div>
+        <div class="arrow">→</div>
+        <div><div class="label">With ${gbp(w.salary)}${w.allowance ? ` + ${gbp(w.allowance)}` : ''}</div><b style="color:var(--ok)">${gbp(Math.round(w.netNew * 100))}</b><div class="sub">a month</div></div>
+        <div class="saving"><b>${w.netChangeMonth >= 0 ? '+' : '−'}${gbp(Math.round(Math.abs(w.netChangeMonth) * 100))} a month</b><br>${gbp(Math.round(w.netChangeYear * 100))} a year from ${gbp(Math.round(w.grossChangeYear * 100))} more pay</div>
+      </div>
+      <div class="sub">You'd keep about <b>${w.keepPerPound == null ? '–' : Math.round(w.keepPerPound * 100) + 'p'}</b> of each extra £1, after tax, NI and pension (pension goes up by ${gbp(Math.round((w.pensionNew - w.pensionNow) * 100))} a month, which is still your money).
+      ${w.cbChargeNow != null && w.cbChargeNew !== w.cbChargeNow ? ` The child benefit charge would go from about ${gbp(Math.round(w.cbChargeNow * 100))} to ${gbp(Math.round(w.cbChargeNew * 100))} a year, usually collected through the tax code.` : ''}
+      ${w.assumedRates ? ' Uses this year\'s tax rates for future years (thresholds are frozen until 2031).' : ''}</div>` : '<p class="sub" style="margin-top:8px">Try a new salary to see the take-home difference.</p>'}
+  </div>`;
+
+  $('#app').innerHTML = tiles + actions + `<div class="card"><h2>Pay over time</h2>${payChart(o.byPerson)}</div>` + personCards + cbCard + whatIfCard + fromNetCard(o);
+}
+
+// Working out someone's pay from the take-home landing in the bank.
+function fromNetCard(o) {
+  const ri = o.regularIncome ?? [];
+  const f = fromNet ?? {};
+  return `<div class="card"><h2>Work out pay from take-home</h2>
+    <p class="sub" style="margin:-4px 0 10px">Pick a regular payment into your account and the app works backwards through the tax rules to the pay behind it. Handy when you don't have the payslip.</p>
+    ${ri.length ? `<form class="fromnet-form">
+      <div class="grid">
+        <label>Payment into the bank <select name="src">${ri.map((r, i) => `<option value="${i}" ${f.src == i ? 'selected' : ''}>${esc(r.name)} · around the ${r.day}${[, 'st', 'nd', 'rd'][r.day % 10 > 3 || Math.floor(r.day / 10) === 1 ? 0 : r.day % 10] || 'th'} · latest ${gbp(r.latest.amount)}</option>`).join('')}</select></label>
+        <label>Person<input name="person" list="people3" value="${esc(f.person ?? '')}" required><datalist id="people3">${o.people.map(p => `<option value="${esc(p)}">`).join('')}</datalist></label>
+        <label>Pension %<input name="pension" inputmode="decimal" value="${esc(f.pension ?? '5')}"></label>
+        <label>Tax code<input name="code" value="${esc(f.code ?? '1257L')}"></label>
+        <label>Share paid (1 = full-time)<input name="factor" inputmode="decimal" value="${esc(f.factor ?? '1')}"><small>Term-time 4 days: e.g. 38.4 ÷ 52 = 0.738</small></label>
+      </div>
+      <div class="form-actions"><button type="submit">Work it out</button></div>
+    </form>
+    ${f.result ? `<div class="compare" style="grid-template-columns:repeat(3,1fr)">
+        <div><div class="label">Take-home</div><b>${gbp(f.netPence)}</b><div class="sub">${shortDate(f.date)}</div></div>
+        <div><div class="label">Gross a month</div><b>${gbp(Math.round(f.result.gross * 100))}</b><div class="sub">pension ${gbp(Math.round(f.result.pension * 100))} · tax ${gbp(Math.round(f.result.tax * 100))} · NI ${gbp(Math.round(f.result.ni * 100))}</div></div>
+        <div><div class="label">Salary a year</div><b>${gbp(Math.round(f.result.gross * 12 * 100))}</b><div class="sub">${Number(f.factor) !== 1 ? `full-time equivalent ${gbp(Math.round(f.result.gross * 12 / Number(f.factor) * 100))}` : 'paid over 12 months'}</div></div>
+      </div>
+      <button data-iaction="save-fromnet" class="primary">Save as pay change</button>
+      <div class="sub" style="margin-top:6px">Assumes all pay is pensionable and no other deductions, so treat it as an estimate.</div>` : ''}`
+    : '<p class="sub">No regular payments into your account found yet. Import a few months of statements first.</p>'}
+  </div>`;
+}
+
+async function incomeClick(e) {
+  const btn = e.target.closest('[data-iaction]');
+  if (!btn) return;
+  e.preventDefault();
+  const a = btn.dataset.iaction;
+  if (a === 'add-payslip') { incomeForm = 'payslip'; return renderIncome(); }
+  if (a === 'add-pay') { incomeForm = 'pay'; return renderIncome(); }
+  if (a === 'cancel') { incomeForm = null; return renderIncome(); }
+  if (a === 'import') return $('#incomeFile').click();
+  if (a === 'del-pay' || a === 'del-slip') {
+    if (!btn.classList.contains('armed')) {
+      btn.classList.add('armed'); btn.textContent = 'Delete?';
+      setTimeout(() => { btn.classList.remove('armed'); btn.textContent = '×'; }, 4000);
+      return;
+    }
+    await post(a === 'del-pay' ? '/api/income/delete-pay' : '/api/income/delete-payslip', { id: Number(btn.dataset.id) });
+    toast('Deleted');
+    return loadIncome();
+  }
+  if (a === 'save-fromnet' && fromNet?.result) {
+    const f = fromNet;
+    const fte = f.result.gross * 12 / Number(f.factor || 1);
+    incomeForm = { payFor: { person: f.person, from_date: f.date, salary: fte.toFixed(2), factor: f.factor, pension_rate: f.pension, tax_code: f.code } };
+    renderIncome();
+    document.querySelector('.pay-form')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+}
+
+async function incomeSubmit(e) {
+  const f = e.target;
+  if (!f.matches('.slip-form, .pay-form, .children-form, .whatif-form, .fromnet-form')) return;
+  e.preventDefault();
+  const data = Object.fromEntries(new FormData(f));
+  try {
+    if (f.matches('.slip-form')) { await post('/api/income/payslip', data); toast('Payslip saved'); incomeForm = null; }
+    else if (f.matches('.pay-form')) { await post('/api/income/pay', data); toast('Pay change saved'); incomeForm = null; }
+    else if (f.matches('.children-form')) { await post('/api/income/settings', data); }
+    else if (f.matches('.whatif-form')) { incomeWhatIf = data; }
+    else if (f.matches('.fromnet-form')) {
+      const src = incomeState.regularIncome[Number(data.src)];
+      const q = new URLSearchParams({ net: (src.latest.amount / 100).toFixed(2), pension: data.pension || 0, code: data.code || '1257L', date: src.latest.date });
+      const r = await fetch('/api/income/from-net?' + q);
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error);
+      fromNet = { ...data, result: j, netPence: src.latest.amount, date: src.latest.date };
+      return renderIncome();
+    }
+    loadIncome();
+  } catch (err) { toast(err.message); }
+}
+
+async function incomeImport(e) {
+  const file = e.target.files[0];
+  if (!file) return;
+  try {
+    const r = await post('/api/income/import', await file.text());
+    toast(`Imported ${r.pay} pay changes and ${r.payslips} payslips${r.skipped ? `, ${r.skipped} already there` : ''}${r.problems.length ? `, ${r.problems.length} lines skipped` : ''}`);
+    if (r.problems.length) console.warn('Import problems:', r.problems);
+  } catch (err) { toast(err.message); }
+  e.target.value = '';
+  loadIncome();
+}
+
 // Highlight the right tab and show the right controls for a view.
 function markTabs(v) {
   view = v;
@@ -426,6 +722,7 @@ function setView(v) {
   if (v === 'year') loadYear();
   else if (v === 'bills') loadBills();
   else if (v === 'debts') { debtForm = null; loadDebts(); }
+  else if (v === 'income') { incomeForm = null; loadIncome(); }
   else load(state?.month);
 }
 
@@ -615,6 +912,7 @@ $('#app').addEventListener('change', async e => {
 
 $('#app').addEventListener('click', async e => {
   if (view === 'debts') { if (e.target.closest('[data-action]')) debtClick(e); return; }
+  if (view === 'income') { incomeClick(e); return; }
   const go = e.target.closest('[data-goto]');
   if (go) return setView(go.dataset.goto);
   if (e.target.id === 'reviewDups') return loadDups();
@@ -705,6 +1003,8 @@ $('#file').onchange = async e => {
 $('#month').onchange = e => load(e.target.value);
 document.querySelectorAll('.seg [data-view]').forEach(b => b.onclick = () => setView(b.dataset.view));
 $('#app').addEventListener('submit', debtSubmit);
+$('#app').addEventListener('submit', incomeSubmit);
+$('#app').addEventListener('change', e => { if (e.target.id === 'incomeFile') incomeImport(e); });
 $('#app').addEventListener('change', e => { if (e.target.closest('.debt-form') && e.target.name === 'type') syncFormFields(); });
 $('#period').onchange = loadYear;
 $('#app').addEventListener('keydown', e => {

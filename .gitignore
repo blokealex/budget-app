@@ -11,3 +11,8 @@ config/rules.json
 !test/*.csv
 
 .DS_Store
+
+# Never commit databases
+*.db
+*.db-*
+/:memory:

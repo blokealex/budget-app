@@ -3,9 +3,11 @@ import { DatabaseSync } from 'node:sqlite';
 import { createHash } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { setupDebts } from './debts.js';
+import { setupIncome } from './income.js';
 import { dirname, resolve } from 'node:path';
 
-const DB_PATH = resolve(process.env.BUDGET_DB ?? 'data/budget.db');
+// ":memory:" means a temporary in-memory database (used by tests), not a file.
+const DB_PATH = process.env.BUDGET_DB === ':memory:' ? ':memory:' : resolve(process.env.BUDGET_DB ?? 'data/budget.db');
 
 export function openDb(path = DB_PATH) {
   if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
@@ -43,6 +45,7 @@ export function openDb(path = DB_PATH) {
   if (!cols.includes('deleted_at')) db.exec('ALTER TABLE transactions ADD COLUMN deleted_at TEXT');
   db.exec('CREATE VIEW IF NOT EXISTS live AS SELECT * FROM transactions WHERE deleted_at IS NULL');
   setupDebts(db);
+  setupIncome(db);
   return db;
 }
 

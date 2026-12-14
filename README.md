@@ -72,6 +72,19 @@ Projections assume rates stay the same and nothing new is borrowed; minimum paym
 
 Switch to **Year** at the top for this calendar year, this tax year (from 6 April) or the last 12 months. It shows each category month by month, with totals and monthly averages. A month that's noticeably above a category's average is shaded, and clicking any cell opens that month with the category expanded. Averages only count months that have transactions.
 
+## Income
+
+The **Income** tab tracks pay for everyone in the household: pay history, payslips, and checks against the tax rules. The figures are saved in your local database, never in the code.
+
+- **Pay history:** each salary from a date, with any allowance that doesn't count for pension, the share actually paid (for part-time or term-time pay, e.g. 38.4 ÷ 52) and the pension rate. A chart shows pay over time, and each change shows its % rise.
+- **Payslips:** enter them as they come. Each one is **checked against the tax rules** (tax code, including reduced codes, K codes and month-1 "/1" codes; NI; pension) for tax years 2024/25 to 2026/27, and matched to the take-home landing in your bank account.
+- **Child benefit charge:** enter how many children get child benefit and the app estimates the higher earner's adjusted net income, the charge, and how much their tax code collects, and flags a big gap.
+- **What would a pay rise mean?** Enter a new salary to see the change in take-home, how much of each extra £1 you keep, and the effect on the child benefit charge.
+- **Work out pay from take-home:** pick a regular payment into your account and the app works backwards through the tax rules to the pay behind it.
+- **Import pay history (CSV)** with columns `type,person,employer,date,salary,allowance,factor,pension_rate,tax_code,pensionable,non_pensionable,pension,pre_tax,tax,ni,post_tax,net,label`. `type` is `pay` (a salary from a date) or `payslip`; amounts in pounds. Importing the same file again adds nothing twice.
+
+Tax years after 2026/27 use 2026/27's rates (thresholds are frozen until 2031). Estimates, not tax advice.
+
 ## Security
 
 - The app only listens on your own computer (`127.0.0.1`), so traffic between your browser and the app never touches the network.
@@ -91,6 +104,8 @@ src/recurring.js   regular payment detection
 src/year.js        year / tax-year / last-12-months totals
 src/debts.js       debt tracker, payoff projections, recommendation
 src/security.js    host and origin checks, security headers
+src/tax.js         UK income tax, NI and child benefit charge rules
+src/income.js      pay history, payslips, checks, what-ifs
 src/server.js      local web server + JSON API
 src/page.html      the dashboard
 test/              npm test

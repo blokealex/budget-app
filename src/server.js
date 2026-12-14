@@ -10,6 +10,7 @@ import { monthReport } from './report.js';
 import { findRegularPayments } from './recurring.js';
 import { yearReport } from './year.js';
 import { debtsOverview, saveDebt, recordBalance, closeDebt, reopenDebt } from './debts.js';
+import { incomeOverview, savePayChange, savePayslip, deletePayChange, deletePayslip, setSetting, importIncomeCsv, grossFromNet, regularIncome } from './income.js';
 
 const PORT = Number(process.env.PORT ?? 3000);
 const db = openDb();
@@ -59,6 +60,30 @@ const server = createServer(async (req, res) => {
       const period = ['calendar', 'tax', 'last12'].includes(url.searchParams.get('period')) ? url.searchParams.get('period') : 'calendar';
       const used = db.prepare('SELECT DISTINCT category FROM live WHERE category IS NOT NULL').all().map(r => r.category);
       return send(res, 200, yearReport(db, period, loadBudgets(), used.filter(c => c !== 'Uncategorised')));
+    }
+
+    // ---- Income ----
+    if (req.method === 'GET' && url.pathname === '/api/income') {
+      const q = url.searchParams;
+      const whatIf = q.get('wi_person') ? { person: q.get('wi_person'), salary: q.get('wi_salary'), allowance: q.get('wi_allowance'), from: q.get('wi_from') } : null;
+      return send(res, 200, { ...incomeOverview(db, { whatIf }), regularIncome: regularIncome(db) });
+    }
+    if (req.method === 'GET' && url.pathname === '/api/income/from-net') {
+      const q = url.searchParams;
+      const r = grossFromNet(Number(q.get('net')), { pensionRate: Number(q.get('pension') || 0), taxCode: q.get('code') || '1257L',
+        date: q.get('date') || new Date().toISOString().slice(0, 10), allowanceMonthly: Number(q.get('allowance') || 0) });
+      return send(res, r ? 200 : 400, r ?? { error: "Can't work that out (check the tax code)" });
+    }
+    if (req.method === 'POST' && url.pathname.startsWith('/api/income/')) {
+      const action = url.pathname.slice('/api/income/'.length);
+      if (action === 'import') return send(res, 200, importIncomeCsv(db, await readBody(req)));
+      const b = JSON.parse(await readBody(req));
+      if (action === 'pay') return send(res, 200, { id: savePayChange(db, b) });
+      if (action === 'payslip') return send(res, 200, { id: savePayslip(db, b) });
+      if (action === 'delete-pay') { deletePayChange(db, b.id); return send(res, 200, { ok: true }); }
+      if (action === 'delete-payslip') { deletePayslip(db, b.id); return send(res, 200, { ok: true }); }
+      if (action === 'settings') { setSetting(db, 'children', Math.max(0, Math.min(20, Number(b.children) || 0))); return send(res, 200, { ok: true }); }
+      return send(res, 404, { error: 'Not found' });
     }
 
     // ---- Debts ----
