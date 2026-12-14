@@ -72,7 +72,7 @@ export function parseStatement(text) {
   const rows = parseCsvText(text);
   if (!rows.length) throw new Error('The file is empty.');
 
-  let cols = { date: 0, desc: 1, amount: 2, paidIn: -1, paidOut: -1 };
+  let cols = { date: 0, desc: 1, amount: 2, paidIn: -1, paidOut: -1, balance: -1 };
   let start = 0;
   const header = rows[0].map(h => h.trim().toLowerCase());
   if (parseDate(rows[0][0]) === null && header.some(h => h.includes('date'))) {
@@ -85,6 +85,7 @@ export function parseStatement(text) {
       amount: find('amount', 'value', 'debit/credit'),
       paidIn: find('paid in', 'credit', 'money in'),
       paidOut: find('paid out', 'debit', 'money out'),
+      balance: find('balance'),
     };
     // A single signed column must not also be read as separate in/out columns.
     if (cols.amount !== -1) {
@@ -107,8 +108,21 @@ export function parseStatement(text) {
     }
     const description = (r[cols.desc] ?? '').replace(/\s+/g, ' ').trim();
     if (!date || amount === null) { skipped.push(i + 1); continue; }
-    out.push({ date, description, amount });
+    const balance = cols.balance !== -1 ? parseAmount(r[cols.balance]) : null;
+    out.push(balance == null ? { date, description, amount } : { date, description, amount, balance });
   }
   if (!out.length) throw new Error("Couldn't find any transactions — is this a CSV export from online banking?");
-  return { transactions: out, skippedLines: skipped };
+  return { transactions: out, skippedLines: skipped, latestBalance: latestBalance(out) };
+}
+
+// The account balance after the most recent transaction, if the file has a
+// balance column (midata does). Files can be newest-first or oldest-first.
+function latestBalance(txs) {
+  const withBal = txs.filter(t => t.balance != null);
+  if (!withBal.length) return null;
+  const newestFirst = withBal[0].date >= withBal.at(-1).date;
+  const latest = withBal.reduce((m, t) => t.date > m ? t.date : m, withBal[0].date);
+  const sameDay = withBal.filter(t => t.date === latest);
+  const t = newestFirst ? sameDay[0] : sameDay.at(-1);
+  return { date: t.date, amount: t.balance };
 }

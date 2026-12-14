@@ -114,6 +114,15 @@
   .slip-form label, .pay-form label, .fromnet-form label { display:flex; flex-direction:column; gap:4px; font-size:13px; color:var(--muted); }
   .slip-form input, .pay-form input, .fromnet-form input, .fromnet-form select { color:var(--ink); }
   .whatif-form, .children-form { display:flex; gap:10px; align-items:center; flex-wrap:wrap; font-size:14px; }
+  .cash-hero { text-align:center; padding:26px 18px; border-color:color-mix(in srgb, var(--ok) 45%, var(--line)); }
+  .cash-hero.short { border-color:color-mix(in srgb, var(--bad) 55%, var(--line)); }
+  .cash-hero .label { color:var(--muted); font-size:14px; }
+  .cash-big { font-size:46px; font-weight:700; letter-spacing:-.02em; font-variant-numeric:tabular-nums; color:var(--ok); margin:4px 0; }
+  .cash-hero.short .cash-big { color:var(--bad); }
+  .cash-sub { font-size:15px; max-width:520px; margin:0 auto; }
+  .cash-pay { margin-top:12px; color:var(--muted); font-size:14px; }
+  @media (max-width:480px) { .cash-table { font-size:13px; } .cash-table th, .cash-table td { padding-left:4px; padding-right:4px; } .cash-table .sub { display:none; } .cash-big { font-size:40px; } }
+  .cash-balance-form, .cash-od-form { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
   #toast { position:fixed; left:50%; bottom:20px; transform:translateX(-50%); background:var(--ink); color:var(--bg);
            padding:10px 16px; border-radius:8px; opacity:0; transition:opacity .2s; pointer-events:none; }
   #toast.show { opacity:1; pointer-events:auto; }
@@ -137,7 +146,7 @@
     <div style="display:flex; gap:14px; align-items:center">
       <h1>Budget</h1>
       <div class="seg" role="tablist">
-        <button id="viewMonth" data-view="month" class="on" role="tab">Month</button><button id="viewYear" data-view="year" role="tab">Year</button><button id="viewBills" data-view="bills" role="tab">Bills</button><button id="viewDebts" data-view="debts" role="tab">Debts</button><button id="viewIncome" data-view="income" role="tab">Income</button>
+        <button id="viewCash" data-view="cash" class="on" role="tab">Cash</button><button id="viewMonth" data-view="month" role="tab">Month</button><button id="viewYear" data-view="year" role="tab">Year</button><button id="viewBills" data-view="bills" role="tab">Bills</button><button id="viewDebts" data-view="debts" role="tab">Debts</button><button id="viewIncome" data-view="income" role="tab">Income</button>
       </div>
     </div>
     <div style="display:flex; gap:8px; flex-wrap:wrap">
@@ -160,7 +169,7 @@ const gbp = p => (p < 0 ? '−' : '') + '£' + (Math.abs(p) / 100).toLocaleStrin
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const $ = s => document.querySelector(s);
 let state = null;
-let view = 'month', yearState = null;
+let view = 'cash', yearState = null;
 
 async function loadDups() {
   view = 'dups';
@@ -708,6 +717,96 @@ async function incomeImport(e) {
   loadIncome();
 }
 
+// ----------------------------------------------------------------- Cash ----
+let cashState = null, cashEdit = false;
+
+async function loadCash() {
+  const r = await fetch('/api/cash');
+  cashState = await r.json();
+  renderCash();
+}
+
+const niceDay = d => new Date(d).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+const ago = ts => {
+  const mins = Math.round((Date.now() - Date.parse(ts.replace(' ', 'T') + 'Z')) / 60000);
+  return mins < 2 ? 'just now' : mins < 60 ? `${mins} minutes ago` : mins < 1440 ? `${Math.round(mins / 60)} hours ago` : `${Math.round(mins / 1440)} days ago`;
+};
+
+function renderCash() {
+  const c = cashState;
+  const b = c.balance;
+  const balanceForm = `<form class="cash-balance-form">
+      <label>Balance now £ <input name="amount" inputmode="decimal" placeholder="e.g. 523.40" required style="width:120px"></label>
+      <button type="submit" class="primary">Update</button>
+      <span class="sub">From your banking app. Use a minus sign if overdrawn, e.g. −120.00</span>
+    </form>`;
+
+  if (!c.payday) {
+    $('#app').innerHTML = `<div class="card empty">${esc(c.note ?? 'Not enough history yet.')}</div>`;
+    return;
+  }
+  if (!b) {
+    $('#app').innerHTML = `<div class="card"><h2>What's the balance?</h2>
+      <p>To work out what's left until payday, the app needs your current balance. Type it in from the HSBC app,
+      or import a PDF statement or midata file (they include the balance).</p>${balanceForm}</div>`;
+    return;
+  }
+
+  const stale = (Date.parse(c.today) - Date.parse(b.asOf)) / 864e5;
+  const source = b.source === 'entered'
+    ? `you entered it ${ago(b.enteredAt)}`
+    : `from your ${b.source === 'statement' ? 'statement' : 'download'} on ${niceDay(b.asOf)}${b.addedSince.count ? `, plus ${b.addedSince.count} transaction${b.addedSince.count === 1 ? '' : 's'} imported since (${b.addedSince.amount >= 0 ? '+' : '−'}${gbp(Math.abs(b.addedSince.amount))})` : ''}`;
+  const short = c.safe < 0;
+  const headline = `<div class="card cash-hero ${short ? 'short' : ''}">
+    <div class="label">${short ? 'Short before payday' : 'Safe to spend until payday'}</div>
+    <div class="cash-big">${short ? '−' : ''}${gbp(Math.abs(c.safe))}</div>
+    <div class="cash-sub">${short
+      ? `The balance is likely to dip to ${gbp(c.lowest.amount)} on ${niceDay(c.lowest.date)}${c.overdraft ? `, leaving ${gbp(Math.max(0, c.headroom))} of your ${gbp(c.overdraft)} overdraft` : ''}.`
+      : `That's about <b>${gbp(c.perDay)} a day</b> or <b>${gbp(c.perWeek)} a week</b> for food, fuel and everything else.`}</div>
+    <div class="cash-pay">Next pay: <b>${esc(c.payday.name)}</b> on <b>${niceDay(c.payday.date)}</b> · ${c.days} day${c.days === 1 ? '' : 's'} to go</div>
+  </div>`;
+
+  const sum = `<div class="tiles">
+    <div class="tile"><div class="label">Balance now</div><div class="value ${b.amount < 0 ? 'over-text' : ''}">${b.amount < 0 ? '−' : ''}${gbp(Math.abs(b.amount))}</div>
+      <div class="sub ${stale > 7 && b.source !== 'entered' ? 'ahead-text' : ''}">${source}</div></div>
+    <div class="tile"><div class="label">Bills still to go out</div><div class="value">${gbp(c.billsDue)}</div><div class="sub">before ${niceDay(c.payday.date)}</div></div>
+    ${c.moneyIn ? `<div class="tile"><div class="label">Money still coming in</div><div class="value" style="color:var(--ok)">${gbp(c.moneyIn)}</div><div class="sub">e.g. child benefit</div></div>` : ''}
+    <div class="tile"><div class="label">Lowest point</div><div class="value ${c.lowest.amount < 0 ? 'over-text' : ''}">${c.lowest.amount < 0 ? '−' : ''}${gbp(Math.abs(c.lowest.amount))}</div><div class="sub">${niceDay(c.lowest.date)}</div></div>
+  </div>`;
+
+  const rows = c.events.map(e => `<tr>
+      <td style="white-space:nowrap">${niceDay(e.date)}${e.late ? '<div class="sub ahead-text">due, not shown yet</div>' : ''}</td>
+      <td>${esc(e.name)}${e.category ? `<div class="sub">${esc(e.category)}</div>` : ''}</td>
+      <td class="amt ${e.amount > 0 ? 'in' : ''}">${e.amount > 0 ? '+' : '−'}${gbp(Math.abs(e.amount))}</td>
+      <td class="amt ${e.balance < 0 ? 'over-text' : ''}">${e.balance < 0 ? '−' : ''}${gbp(Math.abs(e.balance))}</td></tr>`).join('');
+  const timeline = `<div class="card"><h2>Still to come before payday</h2>
+    ${c.events.length ? `<table class="cash-table"><thead><tr><th>When</th><th>What</th><th style="text-align:right">Amount</th><th style="text-align:right">Balance after</th></tr></thead>
+      <tbody><tr><td>${niceDay(c.today)}</td><td>Balance now</td><td></td><td class="amt ${b.amount < 0 ? 'over-text' : ''}">${b.amount < 0 ? '−' : ''}${gbp(Math.abs(b.amount))}</td></tr>${rows}</tbody></table>`
+      : '<p class="sub">No regular bills due before payday.</p>'}
+    <p class="small-print">Bills are your regular payments (see the Bills tab), expected on their usual day. Weekend dates move to the next working day; pay on a weekend comes the working day before. Anything not regular, like the weekly shop, comes out of the "safe to spend" figure.</p>
+  </div>`;
+
+  const settings = `<div class="card"><h2>Update</h2>
+    ${balanceForm}
+    <form class="cash-od-form" style="margin-top:12px"><label>Arranged overdraft limit £ <input name="overdraft" inputmode="decimal" value="${c.overdraft ? (c.overdraft / 100).toFixed(2) : ''}" style="width:100px"></label> <button type="submit">Save</button></form>
+    ${c.upcomingPays.length > 1 ? `<p class="sub" style="margin-top:10px">Pay after that: ${c.upcomingPays.slice(1).map(p => `${esc(p.name)} on ${niceDay(p.date)}`).join(' · ')}</p>` : ''}
+  </div>`;
+
+  $('#app').innerHTML = headline + sum + timeline + settings;
+}
+
+async function cashSubmit(e) {
+  const f = e.target;
+  if (!f.matches('.cash-balance-form, .cash-od-form')) return;
+  e.preventDefault();
+  const data = Object.fromEntries(new FormData(f));
+  try {
+    if (f.matches('.cash-balance-form')) { await post('/api/cash/balance', { amount: data.amount.replace('−', '-') }); toast('Balance updated'); }
+    else { await post('/api/cash/settings', data); toast('Overdraft limit saved'); }
+    loadCash();
+  } catch (err) { toast(err.message); }
+}
+
 // Highlight the right tab and show the right controls for a view.
 function markTabs(v) {
   view = v;
@@ -723,6 +822,7 @@ function setView(v) {
   else if (v === 'bills') loadBills();
   else if (v === 'debts') { debtForm = null; loadDebts(); }
   else if (v === 'income') { incomeForm = null; loadIncome(); }
+  else if (v === 'cash') loadCash();
   else load(state?.month);
 }
 
@@ -1021,13 +1121,15 @@ $('#month').onchange = e => load(e.target.value);
 document.querySelectorAll('.seg [data-view]').forEach(b => b.onclick = () => setView(b.dataset.view));
 $('#app').addEventListener('submit', debtSubmit);
 $('#app').addEventListener('submit', incomeSubmit);
+$('#app').addEventListener('submit', cashSubmit);
 $('#app').addEventListener('change', e => { if (e.target.id === 'incomeFile') incomeImport(e); });
 $('#app').addEventListener('change', e => { if (e.target.closest('.debt-form') && e.target.name === 'type') syncFormFields(); });
 $('#period').onchange = loadYear;
 $('#app').addEventListener('keydown', e => {
   if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.cat[data-cat]')) { e.preventDefault(); e.target.click(); }
 });
-load();
+// Open on the Cash tab: "what's left until payday?" is the first question.
+setView('cash');
 </script>
 </body>
 </html>

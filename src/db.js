@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { setupDebts } from './debts.js';
 import { setupIncome } from './income.js';
+import { setupCash } from './cash.js';
 import { dirname, resolve } from 'node:path';
 
 // ":memory:" means a temporary in-memory database (used by tests), not a file.
@@ -46,6 +47,7 @@ export function openDb(path = DB_PATH) {
   db.exec('CREATE VIEW IF NOT EXISTS live AS SELECT * FROM transactions WHERE deleted_at IS NULL');
   setupDebts(db);
   setupIncome(db);
+  setupCash(db);
   return db;
 }
 

@@ -60,6 +60,17 @@ You can also import HSBC current account **statements as PDFs** (the monthly sta
 - Refunds are deducted from their category's spending.
 - Rows highlighted in amber are uncategorised. Clear those first after each import.
 
+## Cash (the page it opens on)
+
+"How much can we spend before payday?" The Cash tab answers that, using the regular payments the app has already spotted.
+
+- **Balance now:** type it in from your banking app (best), or the app uses the closing balance from your latest PDF statement or midata download, plus anything imported since. It shows where the figure came from and how old it is.
+- **Next payday:** whichever regular pay (£500 or more) is due next. Pay on the last working day of the month is treated as such; otherwise weekend pay comes the working day before, and weekend bills the next working day.
+- **Safe to spend until payday:** the **lowest** the balance gets before payday, once the regular bills still to come (and smaller regular money in, like child benefit) are taken into account, as a total, a day and a week. If it goes below zero the tab says how short you'll be, when, and how much overdraft is left (set your arranged overdraft limit at the bottom).
+- **Still to come:** a timeline of each bill and payment in, with the balance after each. A bill that's a few days late and hasn't shown yet is still counted and flagged.
+
+Anything irregular, like the weekly shop, isn't counted as a bill: it comes out of the "safe to spend" figure.
+
 ## Bills
 
 The **Bills** tab lists your regular payments, worked out from your transactions: anything paid most months at a similar amount. It shows the monthly total, a breakdown by category, and each bill in the order it goes out. Bills that have gone **up**, are **new** or seem to have **stopped** are flagged.

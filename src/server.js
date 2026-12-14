@@ -10,6 +10,7 @@ import { monthReport } from './report.js';
 import { findRegularPayments } from './recurring.js';
 import { yearReport } from './year.js';
 import { parseHsbcStatement } from './pdf-statement.js';
+import { cashForecast, recordBalance as recordCashBalance, setCashSetting } from './cash.js';
 import { debtsOverview, saveDebt, recordBalance, closeDebt, reopenDebt } from './debts.js';
 import { incomeOverview, savePayChange, savePayslip, deletePayChange, deletePayslip, setSetting, importIncomeCsv, grossFromNet, regularIncome } from './income.js';
 
@@ -61,6 +62,21 @@ const server = createServer(async (req, res) => {
       const period = ['calendar', 'tax', 'last12'].includes(url.searchParams.get('period')) ? url.searchParams.get('period') : 'calendar';
       const used = db.prepare('SELECT DISTINCT category FROM live WHERE category IS NOT NULL').all().map(r => r.category);
       return send(res, 200, yearReport(db, period, loadBudgets(), used.filter(c => c !== 'Uncategorised')));
+    }
+
+    // ---- Cash ----
+    if (req.method === 'GET' && url.pathname === '/api/cash') return send(res, 200, cashForecast(db));
+    if (req.method === 'POST' && url.pathname === '/api/cash/balance') {
+      const { amount } = JSON.parse(await readBody(req));
+      const p = Math.round(Number(String(amount).replace(/[£,\s]/g, '')) * 100);
+      if (!Number.isFinite(p)) return send(res, 400, { error: 'Enter the balance as a number, e.g. 523.40 or -120.00 if overdrawn' });
+      recordCashBalance(db, new Date().toISOString().slice(0, 10), p, 'entered');
+      return send(res, 200, { ok: true });
+    }
+    if (req.method === 'POST' && url.pathname === '/api/cash/settings') {
+      const { overdraft } = JSON.parse(await readBody(req));
+      setCashSetting(db, 'overdraft', Math.max(0, Math.round(Number(String(overdraft).replace(/[£,\s]/g, '')) * 100) || 0));
+      return send(res, 200, { ok: true });
     }
 
     // ---- Income ----
@@ -123,12 +139,14 @@ const server = createServer(async (req, res) => {
       // don't match, something was misread, so nothing is imported.
       if (st.problems.length) return send(res, 422, { error: `Couldn't read this statement reliably: ${st.problems[0]}`, problems: st.problems });
       const result = insertTransactions(db, st.transactions, makeCategoriser(), { matchDateAmount: true });
+      if (st.checks.closing != null) recordCashBalance(db, st.period.to, st.checks.closing, 'statement');
       return send(res, 200, { ...result, period: st.period, latestMonth: st.period.to.slice(0, 7), checks: st.checks });
     }
 
     if (req.method === 'POST' && url.pathname === '/api/import') {
-      const { transactions, skippedLines } = parseStatement(await readBody(req));
+      const { transactions, skippedLines, latestBalance } = parseStatement(await readBody(req));
       const result = insertTransactions(db, transactions, makeCategoriser());
+      if (latestBalance) recordCashBalance(db, latestBalance.date, latestBalance.amount, 'csv');
       const latest = transactions.map(t => t.date).sort().at(-1).slice(0, 7);
       return send(res, 200, { ...result, skippedLines, latestMonth: latest });
     }
