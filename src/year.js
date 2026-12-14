@@ -78,3 +78,81 @@ export function yearReport(db, period, budgets, knownCategories = [], today = ne
               avgIncome: Math.round(sum(income) / n), avgSpent: Math.round(sum(spent) / n) },
   };
 }
+
+// ---- Year on year --------------------------------------------------------------
+
+const payer = d => String(d).toUpperCase().replace(/[^A-Z&' ]/g, ' ').split(/\s+/).filter(Boolean).slice(0, 3).join(' ');
+const shift = (d, years) => `${Number(d.slice(0, 4)) + years}${d.slice(4)}`;
+
+/**
+ * Income (by source) and spending (by category) for each calendar or tax year
+ * with data. The current year is "so far", and is also compared with the same
+ * stretch of last year so the change is like for like. Months with no
+ * transactions are counted so part-imported years can be spotted.
+ */
+export function compareYears(db, kind, budgets, today = new Date()) {
+  const first = db.prepare('SELECT MIN(date) d FROM live').get().d;
+  if (!first) return { kind, years: [], categories: [], sources: [] };
+  const now = periodRange(kind === 'tax' ? 'tax' : 'calendar', today);
+  const startOf = d => kind === 'tax'
+    ? (d.slice(5) >= '04-06' ? `${d.slice(0, 4)}-04-06` : `${Number(d.slice(0, 4)) - 1}-04-06`)
+    : `${d.slice(0, 4)}-01-01`;
+  const label = from => kind === 'tax' ? `${from.slice(0, 4)}/${String(Number(from.slice(0, 4)) + 1).slice(2)}` : from.slice(0, 4);
+
+  const q = db.prepare(`SELECT category, description, amount, date FROM live WHERE date >= ? AND date < ? AND category != 'Transfers'`);
+  const tally = (from, to, only) => {
+    const spend = {}, income = {}, monthsSeen = new Set();
+    for (const t of q.all(from, to)) {
+      if (only && !only.has(t.date.slice(5, 7))) continue;
+      monthsSeen.add(t.date.slice(0, 7));
+      if (t.category === 'Income') { const k = payer(t.description); (income[k] ??= { total: 0, name: t.description }).total += t.amount; }
+      else spend[t.category ?? 'Uncategorised'] = (spend[t.category ?? 'Uncategorised'] ?? 0) - t.amount;
+    }
+    return { spend, income, months: monthsSeen.size };
+  };
+
+  const years = [];
+  for (let from = startOf(first); from <= now.from; from = shift(from, 1)) {
+    const current = from === now.from;
+    const to = current ? now.to : shift(from, 1);
+    const y = { label: label(from), from, to, current, ...tally(from, to) };
+    // The same stretch of the year before, for a like-for-like change.
+    // Only months with data in both years count, so a part-imported year
+    // doesn't make the change look bigger than it is.
+    if (current && years.length) {
+      const mm = t => new Set(q.all(...t).map(r => r.date.slice(5, 7)));
+      const before = mm([shift(from, -1), shift(to, -1)]);
+      const common = new Set([...mm([from, to])].filter(m => before.has(m)));
+      if (common.size) y.likeForLike = { now: tally(from, to, common), before: tally(shift(from, -1), shift(to, -1), common), months: common.size };
+    }
+    years.push(y);
+  }
+
+  // Income sources: the bigger ones by name, everything else as "Other".
+  const srcTotals = {};
+  for (const y of years) for (const [k, v] of Object.entries(y.income)) {
+    srcTotals[k] ??= { total: 0, name: v.name };
+    srcTotals[k].total += v.total;
+    srcTotals[k].name = v.name;
+  }
+  const grand = Object.values(srcTotals).reduce((a, s) => a + s.total, 0) || 1;
+  const named = Object.entries(srcTotals).filter(([, s]) => s.total / grand >= 0.03).sort((a, b) => b[1].total - a[1].total).slice(0, 6).map(([k]) => k);
+  const groupIncome = inc => {
+    const out = { Other: 0 };
+    for (const [k, v] of Object.entries(inc)) named.includes(k) ? out[k] = v.total : out.Other += v.total;
+    return out;
+  };
+
+  const order = budgets._categories ?? [];
+  const cats = new Set(years.flatMap(y => Object.keys(y.spend)));
+  const categories = [...cats].sort((a, b) => (order.indexOf(a) + 1 || 99) - (order.indexOf(b) + 1 || 99) || a.localeCompare(b));
+  const sources = [...named.map(k => ({ key: k, name: srcTotals[k].name })), { key: 'Other', name: 'Other income' }];
+
+  const sum = o => Object.values(o).reduce((a, b) => a + b, 0);
+  const shape = t => ({ spend: t.spend, income: groupIncome(t.income), months: t.months, totalIn: Object.values(t.income).reduce((a, v) => a + v.total, 0), totalOut: sum(t.spend) });
+  return {
+    kind, categories, sources: sources.filter(s => years.some(y => groupIncome(y.income)[s.key])),
+    years: years.map(y => ({ label: y.label, from: y.from, current: y.current, ...shape(y),
+      likeForLike: y.likeForLike && { months: y.likeForLike.months, now: shape(y.likeForLike.now), before: shape(y.likeForLike.before) } })),
+  };
+}

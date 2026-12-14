@@ -8,7 +8,7 @@ import { openDb, insertTransactions, recategoriseAll, setCategory, months,
 import { loadBudgets, makeCategoriser, addRule, addCategory } from './config.js';
 import { monthReport } from './report.js';
 import { findRegularPayments } from './recurring.js';
-import { yearReport } from './year.js';
+import { yearReport, compareYears } from './year.js';
 import { parseHsbcStatement } from './pdf-statement.js';
 import { cashForecast, recordBalance as recordCashBalance, setCashSetting } from './cash.js';
 import { debtsOverview, saveDebt, recordBalance, closeDebt, reopenDebt } from './debts.js';
@@ -61,7 +61,9 @@ const server = createServer(async (req, res) => {
     if (req.method === 'GET' && url.pathname === '/api/year') {
       const period = ['calendar', 'tax', 'last12'].includes(url.searchParams.get('period')) ? url.searchParams.get('period') : 'calendar';
       const used = db.prepare('SELECT DISTINCT category FROM live WHERE category IS NOT NULL').all().map(r => r.category);
-      return send(res, 200, yearReport(db, period, loadBudgets(), used.filter(c => c !== 'Uncategorised')));
+      const budgets = loadBudgets();
+      return send(res, 200, { ...yearReport(db, period, budgets, used.filter(c => c !== 'Uncategorised')),
+        compare: compareYears(db, period === 'tax' ? 'tax' : 'calendar', budgets) });
     }
 
     // ---- Cash ----

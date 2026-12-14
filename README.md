@@ -91,6 +91,8 @@ Projections assume rates stay the same and nothing new is borrowed; minimum paym
 
 Switch to **Year** at the top for this calendar year, this tax year (from 6 April) or the last 12 months. It shows each category month by month, with totals and monthly averages. A month that's noticeably above a category's average is shaded, and clicking any cell opens that month with the category expanded. Averages only count months that have transactions.
 
+**Compare years** (at the bottom of the Year tab) puts each calendar year, or tax year if that's chosen above, side by side: money in by source, money out by category, and what was left over. Switch between **Totals** and **Per month**, which is fairer for years that are only partly imported. The current year is "so far", and **Change** compares it with the same stretch of last year, using only months that have data in both. Transfers are left out.
+
 ## Income
 
 The **Income** tab tracks pay for everyone in the household: pay history, payslips, and checks against the tax rules. The figures are saved in your local database, never in the code.

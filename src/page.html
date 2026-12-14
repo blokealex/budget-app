@@ -123,6 +123,13 @@
   .cash-pay { margin-top:12px; color:var(--muted); font-size:14px; }
   @media (max-width:480px) { .cash-table { font-size:13px; } .cash-table th, .cash-table td { padding-left:4px; padding-right:4px; } .cash-table .sub { display:none; } .cash-big { font-size:40px; } }
   .cash-balance-form, .cash-od-form { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .cmp-table td, .cmp-table th { white-space:nowrap; }
+  .cmp-table .cmp-section td { font-weight:600; color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.04em; padding-top:14px; }
+  .cmp-table .sub-row td { color:var(--muted); font-size:13px; }
+  .cmp-table .sub-row td.ahead-text { color:var(--warn); }
+  @media (max-width:480px) { .cmp-table { font-size:13px; } .cmp-table td, .cmp-table th { padding-left:4px; padding-right:4px; } }
+  .seg.small button { font-size:13px; padding:4px 10px; }
+  .ok-text { color:var(--ok); }
   #toast { position:fixed; left:50%; bottom:20px; transform:translateX(-50%); background:var(--ink); color:var(--bg);
            padding:10px 16px; border-radius:8px; opacity:0; transition:opacity .2s; pointer-events:none; }
   #toast.show { opacity:1; pointer-events:auto; }
@@ -880,7 +887,45 @@ function renderYear() {
   $('#app').innerHTML = tiles + `<div class="card"><h2>By category</h2>
     <p style="margin:-4px 0 12px;color:var(--muted);font-size:13px">Darker cells are a category's bigger months. Click a cell to open that month.</p>
     <div class="ytable-wrap"><table class="ytable"><thead>${head}</thead><tbody>${rows}${footer}</tbody></table></div></div>`;
+  $('#app').insertAdjacentHTML('beforeend', renderCompare(y.compare));
 }
+// ---------------------------------------------------------- Compare years ----
+let cmpMode = 'total';
+function renderCompare(c) {
+  if (!c || c.years.length < 2) return '';
+  const whole = p => (p < 0 ? '−' : '') + '£' + Math.round(Math.abs(p) / 100).toLocaleString('en-GB');
+  const per = (y, v) => cmpMode === 'avg' ? (y.months ? v / y.months : 0) : v;
+  const cur = c.years.find(y => y.current), lfl = cur?.likeForLike;
+  const showChange = !!lfl;
+  const change = (now, before, good) => {
+    if (!showChange || (!now && !before)) return '<td></td>';
+    const d = (now - before) / (cmpMode === 'avg' ? lfl.months : 1);
+    const pct = before ? Math.round((now - before) / Math.abs(before) * 100) : null;
+    const cls = d === 0 ? '' : (d > 0) === good ? 'ok-text' : 'over-text';
+    return `<td class="amt ${cls}" style="white-space:nowrap">${d > 0 ? '+' : d < 0 ? '−' : ''}${whole(Math.abs(d))}${pct != null && Math.abs(pct) < 1000 ? `<div class="sub">${pct > 0 ? '+' : pct < 0 ? '−' : ''}${Math.abs(pct)}%</div>` : ''}</td>`;
+  };
+  const row = (name, get, good, cls = '') => `<tr class="${cls}"><td>${esc(name)}</td>${c.years.map(y => `<td class="amt">${get(y) ? whole(per(y, get(y))) : '–'}</td>`).join('')}${showChange ? change(get(lfl.now), get(lfl.before), good) : ''}</tr>`;
+  const head = `<tr><th></th>${c.years.map(y => `<th style="text-align:right">${esc(y.label)}${y.current ? '<div class="sub">so far</div>' : ''}</th>`).join('')}${showChange ? '<th style="text-align:right">Change<div class="sub">like for like</div></th>' : ''}</tr>`;
+  const section = t => `<tr class="cmp-section"><td colspan="${c.years.length + 1 + (showChange ? 1 : 0)}">${t}</td></tr>`;
+  const months = `<tr class="sub-row"><td>Months with data</td>${c.years.map(y => `<td class="amt ${!y.current && y.months < 12 ? 'ahead-text' : ''}">${y.months}</td>`).join('')}${showChange ? '<td></td>' : ''}</tr>`;
+  const partial = c.years.some(y => !y.current && y.months < 12);
+  return `<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+      <h2 style="margin:0">Compare ${c.kind === 'tax' ? 'tax years' : 'years'}</h2>
+      <div class="seg small" role="tablist"><button class="cmpMode ${cmpMode === 'total' ? 'on' : ''}" data-mode="total">Totals</button><button class="cmpMode ${cmpMode === 'avg' ? 'on' : ''}" data-mode="avg">Per month</button></div></div>
+    <div style="overflow-x:auto"><table class="cmp-table"><thead>${head}</thead><tbody>
+      ${section('Money in')}
+      ${c.sources.map(s => row(s.name, y => y.income[s.key] ?? 0, true)).join('')}
+      ${row('Total in', y => y.totalIn, true, 'foot')}
+      ${section('Money out')}
+      ${c.categories.map(k => row(k, y => y.spend[k] ?? 0, false)).join('')}
+      ${row('Total out', y => y.totalOut, false, 'foot')}
+      ${row('Left over', y => y.totalIn - y.totalOut, true, 'foot')}
+      ${months}
+    </tbody></table></div>
+    <p class="small-print">${showChange ? `"Change" compares ${esc(cur.label)} so far with the same stretch of the year before, using only the ${lfl.months} month${lfl.months === 1 ? '' : 's'} with data in both, so it's like for like. ` : ''}Transfers are left out.${partial ? ' Years with fewer than 12 months of data (in amber) are only partly imported, so use <b>Per month</b> to compare them fairly.' : ''}</p>
+  </div>`;
+}
+
 const expanded = new Set(); // categories opened to show their transactions
 // Descriptions that don't say who was paid (e.g. "GOCARDLESS DD"), so rules use the amount too.
 const GENERIC = ['GOCARDLESS', 'PAYPAL', 'STRIPE', 'SUMUP', 'SQUARE'];
@@ -1123,6 +1168,7 @@ document.querySelectorAll('.seg [data-view]').forEach(b => b.onclick = () => set
 $('#app').addEventListener('submit', debtSubmit);
 $('#app').addEventListener('submit', incomeSubmit);
 $('#app').addEventListener('submit', cashSubmit);
+$('#app').addEventListener('click', e => { const b = e.target.closest('.cmpMode'); if (b) { cmpMode = b.dataset.mode; renderYear(); } });
 $('#app').addEventListener('change', e => { if (e.target.id === 'incomeFile') incomeImport(e); });
 $('#app').addEventListener('change', e => { if (e.target.closest('.debt-form') && e.target.name === 'type') syncFormFields(); });
 $('#period').onchange = loadYear;
