@@ -2,7 +2,7 @@
 
 A personal budget tracker. It imports your real HSBC transactions, categorises them automatically, and shows your spending against your budget each month.
 
-There's nothing to `npm install`. It uses Node's built-in SQLite, so you need **Node 22.5 or newer** (`node --version`).
+It uses Node's built-in SQLite, so you need **Node 22.5 or newer** (`node --version`). Run `npm install` once to add the PDF reader.
 
 ## Run it
 
@@ -17,7 +17,7 @@ Then open http://localhost:3000. The app only listens on your own machine, and y
 1. Log in to HSBC online banking on a computer (the app doesn't offer downloads).
 2. Open your current account (or credit card) and choose **Download transactions**.
 3. Pick a date range and the **CSV** format.
-4. In the budget app, click **Import HSBC CSV**.
+4. In the budget app, click **Import statement**.
 
 Overlapping statements are fine to import. Transactions you've already imported are skipped, so you can download "last 30 days" every week or two without worrying.
 
@@ -41,6 +41,14 @@ The first time it runs, the app copies `config/*.example.json` to `config/budget
 - In the app, change a transaction's category from its dropdown. You'll then be offered a **Save rule** option so the same kind of transaction gets that category automatically in future. Saved rules are added to `rules.json`.
 - Some payments, like **GOCARDLESS DD**, don't say who they're for. For those, the app offers an **only for £X** option when you save a rule, so each amount can have its own category. Regular payments lists each GoCardless amount separately.
 - Use the category **Transfers** for money moved between your own accounts. Transfers are left out of both spending and income.
+
+### PDF statements
+
+You can also import HSBC current account **statements as PDFs** (the monthly statements from online banking). Use them to fill in midata rows shown as `******`, or as your regular import.
+
+- The app reads each page by where the text sits, then checks itself against the statement: every running balance, the opening and closing balances, and the money in/out totals must add up. If they don't, nothing is imported and you're told why.
+- Statement wording differs slightly from the CSV downloads, so a PDF transaction with the same date and amount as one you already have counts as the same payment. Starred rows are filled in, and nothing is added twice. Re-importing the same PDF adds nothing.
+- PDF reading uses Mozilla's PDF.js: run `npm install` once after updating.
 
 ## Reading the dashboard
 

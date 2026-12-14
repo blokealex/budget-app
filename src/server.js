@@ -9,6 +9,7 @@ import { loadBudgets, makeCategoriser, addRule, addCategory } from './config.js'
 import { monthReport } from './report.js';
 import { findRegularPayments } from './recurring.js';
 import { yearReport } from './year.js';
+import { parseHsbcStatement } from './pdf-statement.js';
 import { debtsOverview, saveDebt, recordBalance, closeDebt, reopenDebt } from './debts.js';
 import { incomeOverview, savePayChange, savePayslip, deletePayChange, deletePayslip, setSetting, importIncomeCsv, grossFromNet, regularIncome } from './income.js';
 
@@ -19,7 +20,7 @@ const page = () => readFileSync(new URL('./page.html', import.meta.url), 'utf8')
 
 const currentMonth = () => new Date().toISOString().slice(0, 7);
 
-function readBody(req, limit = 5_000_000) {
+function readBody(req, limit = 5_000_000, raw = false) {
   return new Promise((ok, fail) => {
     let size = 0; const chunks = [];
     req.on('data', c => {
@@ -27,7 +28,7 @@ function readBody(req, limit = 5_000_000) {
       if (size > limit) { fail(new Error('File too large')); req.destroy(); }
       else chunks.push(c);
     });
-    req.on('end', () => ok(Buffer.concat(chunks).toString('utf8')));
+    req.on('end', () => ok(raw ? Buffer.concat(chunks) : Buffer.concat(chunks).toString('utf8')));
     req.on('error', fail);
   });
 }
@@ -114,6 +115,15 @@ const server = createServer(async (req, res) => {
       const { id } = JSON.parse(await readBody(req));
       (url.pathname.endsWith('close') ? closeDebt : reopenDebt)(db, Number(id));
       return send(res, 200, { ok: true });
+    }
+
+    if (req.method === 'POST' && url.pathname === '/api/import-pdf') {
+      const st = await parseHsbcStatement(await readBody(req, 20_000_000, true));
+      // Only import a statement that adds up: if the running balances or totals
+      // don't match, something was misread, so nothing is imported.
+      if (st.problems.length) return send(res, 422, { error: `Couldn't read this statement reliably: ${st.problems[0]}`, problems: st.problems });
+      const result = insertTransactions(db, st.transactions, makeCategoriser(), { matchDateAmount: true });
+      return send(res, 200, { ...result, period: st.period, latestMonth: st.period.to.slice(0, 7), checks: st.checks });
     }
 
     if (req.method === 'POST' && url.pathname === '/api/import') {

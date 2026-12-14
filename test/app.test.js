@@ -22,8 +22,8 @@ test('import, dedupe, report', () => {
     { match: 'TESCO', category: 'Groceries' },
     { match: 'AMZN', category: 'Shopping' },
   ]);
-  assert.deepEqual(insertTransactions(db, transactions, cat), { added: 12, duplicates: 0, filled: 0 });
-  assert.deepEqual(insertTransactions(db, transactions, cat), { added: 0, duplicates: 12, filled: 0 }); // re-import safe
+  assert.deepEqual(insertTransactions(db, transactions, cat), { added: 12, duplicates: 0, filled: 0, matched: 0 });
+  assert.deepEqual(insertTransactions(db, transactions, cat), { added: 0, duplicates: 12, filled: 0, matched: 0 }); // re-import safe
   const r = monthReport(db, '2026-11', { Groceries: 350, Shopping: 50 }, new Date(2026, 10, 26));
   const g = r.categories.find(c => c.name === 'Groceries');
   assert.equal(g.spent, 13028);

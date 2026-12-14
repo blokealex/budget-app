@@ -65,39 +65,56 @@ export function fingerprints(transactions) {
   });
 }
 
-export function insertTransactions(db, transactions, categorise) {
+// matchDateAmount: for statements whose wording differs from the CSV/midata
+// downloads (e.g. PDFs), treat a transaction with the same date and amount as
+// one already imported as the same payment. Each existing transaction can only
+// be matched once, so two identical payments on the same day stay two.
+export function insertTransactions(db, transactions, categorise, { matchDateAmount = false } = {}) {
   const fps = fingerprints(transactions);
-  const known = db.prepare(`SELECT 1 FROM transactions WHERE fingerprint = ?
-    UNION ALL SELECT 1 FROM fingerprint_aliases WHERE fingerprint = ?`);
+  const known = db.prepare(`SELECT id FROM transactions WHERE fingerprint = ?
+    UNION ALL SELECT tx_id AS id FROM fingerprint_aliases WHERE fingerprint = ?`);
   const insert = db.prepare(`INSERT INTO transactions
     (fingerprint, date, description, amount, category) VALUES (?, ?, ?, ?, ?)`);
-  const sameDateAmount = db.prepare(`SELECT id, description, manual FROM transactions
-    WHERE date = ? AND amount = ? AND deleted_at IS NULL ORDER BY id`);
+  const sameDateAmount = db.prepare(`SELECT id, description, manual, deleted_at FROM transactions
+    WHERE date = ? AND amount = ? ORDER BY id`);
   const fill = db.prepare(`UPDATE transactions SET description = ?,
     category = CASE manual WHEN 1 THEN category ELSE ? END WHERE id = ?`);
   const alias = db.prepare('INSERT OR IGNORE INTO fingerprint_aliases (fingerprint, tx_id) VALUES (?, ?)');
 
-  let added = 0, duplicates = 0, filled = 0;
+  let added = 0, duplicates = 0, filled = 0, matched = 0;
+  const claimed = new Set();      // existing transactions already matched in this import
   db.exec('BEGIN');
   try {
     transactions.forEach((t, i) => {
-      if (known.get(fps[i], fps[i])) { duplicates++; return; }
+      const k = known.get(fps[i], fps[i]);
+      if (k) { claimed.add(k.id); duplicates++; return; }
+      const candidates = sameDateAmount.all(t.date, t.amount).filter(r => !claimed.has(r.id));
       // A masked midata row for the same payment? Fill it in rather than duplicating it.
       if (!isMasked(t.description)) {
-        const masked = sameDateAmount.all(t.date, t.amount).find(r => isMasked(r.description));
+        const masked = candidates.find(r => !r.deleted_at && isMasked(r.description));
         if (masked) {
           fill.run(t.description, categorise(t), masked.id);
           alias.run(fps[i], masked.id);
+          claimed.add(masked.id);
           filled++;
           return;
         }
       }
-      insert.run(fps[i], t.date, t.description, t.amount, categorise(t));
+      if (matchDateAmount && candidates.length) {
+        // Already there from another download (or deliberately deleted): remember
+        // this wording too, so importing it again is recognised straight away.
+        alias.run(fps[i], candidates[0].id);
+        claimed.add(candidates[0].id);
+        matched++;
+        return;
+      }
+      const r = insert.run(fps[i], t.date, t.description, t.amount, categorise(t));
+      claimed.add(Number(r.lastInsertRowid));
       added++;
     });
     db.exec('COMMIT');
   } catch (e) { db.exec('ROLLBACK'); throw e; }
-  return { added, duplicates, filled };
+  return { added, duplicates, filled, matched };
 }
 
 export function deleteTransaction(db, id) {

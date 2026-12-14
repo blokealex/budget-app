@@ -147,8 +147,8 @@
         <option value="tax">This tax year so far</option>
         <option value="last12">Last 12 months</option>
       </select>
-      <input type="file" id="file" accept=".csv,text/csv" multiple hidden>
-      <button class="primary" id="importBtn">Import HSBC CSV</button>
+      <input type="file" id="file" accept=".csv,text/csv,.pdf,application/pdf" multiple hidden>
+      <button class="primary" id="importBtn">Import statement</button>
     </div>
   </header>
   <div id="app"></div>
@@ -796,7 +796,8 @@ function toast(msg, action) {
   }
   t.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove('show'), action ? 8000 : 3000);
+  // Longer messages stay up longer so they can be read.
+  toastTimer = setTimeout(() => t.classList.remove('show'), action ? 8000 : Math.min(12000, Math.max(3000, msg.length * 60)));
 }
 
 // Delete with undo. Deleted transactions are hidden, not erased, so they
@@ -825,7 +826,7 @@ function render() {
 
   if (!s.transactions.length) {
     $('#app').innerHTML = `<div class="card empty">No transactions yet.<br>In HSBC online banking, open your current account, choose
-      <b>Download transactions</b>, pick <b>CSV</b>, then click <b>Import HSBC CSV</b> above.</div>`;
+      <b>Download transactions</b>, pick <b>CSV</b> (or use a PDF statement), then click <b>Import statement</b> above.</div>`;
     return;
   }
 
@@ -988,17 +989,33 @@ async function post(url, body) {
 
 $('#importBtn').onclick = () => $('#file').click();
 $('#file').onchange = async e => {
-  let latest = null, added = 0, dup = 0, filled = 0;
-  for (const f of e.target.files) {
+  // Several files at once (CSV and PDF can be mixed). Each is tried even if
+  // another fails, then one summary is shown.
+  let latest = null, added = 0, dup = 0, filled = 0, matched = 0;
+  const ok = [], failed = [];
+  const files = [...e.target.files];
+  for (const [i, f] of files.entries()) {
+    if (files.length > 1) toast(`Importing ${i + 1} of ${files.length}: ${f.name}`);
     try {
-      const j = await post('/api/import', await f.text());
-      added += j.added; dup += j.duplicates; filled += j.filled ?? 0;
+      let j;
+      if (/\.pdf$/i.test(f.name) || f.type === 'application/pdf') {
+        // PDF statements are read on the server (in this app, on your computer).
+        const r = await fetch('/api/import-pdf', { method: 'POST', headers: { 'Content-Type': 'application/pdf', 'X-Budget-App': '1' }, body: await f.arrayBuffer() });
+        j = await r.json();
+        if (!r.ok) throw new Error(j.error);
+      } else j = await post('/api/import', await f.text());
+      added += j.added; dup += j.duplicates; filled += j.filled ?? 0; matched += j.matched ?? 0;
       if (!latest || j.latestMonth > latest) latest = j.latestMonth;
-    } catch (err) { toast(`${f.name}: ${err.message}`); return; }
+      ok.push(f.name);
+    } catch (err) { failed.push(`${f.name}: ${err.message}`); }
   }
   e.target.value = '';
-  toast(`${added} new transactions${filled ? `, ${filled} masked one${filled === 1 ? '' : 's'} filled in` : ''}${dup ? `, ${dup} already imported` : ''}`);
-  view === 'month' || view === 'dups' ? (markTabs('month'), load(latest)) : setView(view);
+  const summary = `${files.length > 1 ? `${ok.length} of ${files.length} files imported: ` : ''}${added} new transactions${filled ? `, ${filled} masked one${filled === 1 ? '' : 's'} filled in` : ''}${dup + matched ? `, ${dup + matched} already there` : ''}`;
+  if (failed.length) {
+    toast(`${ok.length ? summary + '. ' : ''}${failed.length} couldn't be imported. ${failed[0]}${failed.length > 1 ? ` (and ${failed.length - 1} more; see the browser console)` : ''}`);
+    console.warn('Files not imported:', failed);
+  } else toast(summary);
+  if (ok.length) view === 'month' || view === 'dups' ? (markTabs('month'), load(latest)) : setView(view);
 };
 $('#month').onchange = e => load(e.target.value);
 document.querySelectorAll('.seg [data-view]').forEach(b => b.onclick = () => setView(b.dataset.view));
