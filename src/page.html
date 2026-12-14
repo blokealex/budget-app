@@ -774,15 +774,17 @@ function renderCash() {
     <div class="tile"><div class="label">Lowest point</div><div class="value ${c.lowest.amount < 0 ? 'over-text' : ''}">${c.lowest.amount < 0 ? '−' : ''}${gbp(Math.abs(c.lowest.amount))}</div><div class="sub">${niceDay(c.lowest.date)}</div></div>
   </div>`;
 
-  const rows = c.events.map(e => `<tr>
+  const outgoings = c.events.filter(e => e.amount < 0);
+  const rows = outgoings.map(e => `<tr>
       <td style="white-space:nowrap">${niceDay(e.date)}${e.late ? '<div class="sub ahead-text">due, not shown yet</div>' : ''}</td>
       <td>${esc(e.name)}${e.category ? `<div class="sub">${esc(e.category)}</div>` : ''}</td>
       <td class="amt ${e.amount > 0 ? 'in' : ''}">${e.amount > 0 ? '+' : '−'}${gbp(Math.abs(e.amount))}</td>
       <td class="amt ${e.balance < 0 ? 'over-text' : ''}">${e.balance < 0 ? '−' : ''}${gbp(Math.abs(e.balance))}</td></tr>`).join('');
   const timeline = `<div class="card"><h2>Still to come before payday</h2>
-    ${c.events.length ? `<table class="cash-table"><thead><tr><th>When</th><th>What</th><th style="text-align:right">Amount</th><th style="text-align:right">Balance after</th></tr></thead>
+    ${outgoings.length ? `<table class="cash-table"><thead><tr><th>When</th><th>What</th><th style="text-align:right">Amount</th><th style="text-align:right">Balance after</th></tr></thead>
       <tbody><tr><td>${niceDay(c.today)}</td><td>Balance now</td><td></td><td class="amt ${b.amount < 0 ? 'over-text' : ''}">${b.amount < 0 ? '−' : ''}${gbp(Math.abs(b.amount))}</td></tr>${rows}</tbody></table>`
       : '<p class="sub">No regular bills due before payday.</p>'}
+    ${c.moneyIn ? `<p class="small-print">Money coming in before payday (${gbp(c.moneyIn)}) isn't listed but is included in the balances.</p>` : ''}
     <p class="small-print">Bills are your regular payments (see the Bills tab), expected on their usual day. Weekend dates move to the next working day; pay on a weekend comes the working day before. Anything not regular, like the weekly shop, comes out of the "safe to spend" figure.</p>
   </div>`;
 
